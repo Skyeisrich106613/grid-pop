@@ -341,7 +341,7 @@
     var STORAGE_KEYS = Object.freeze({
       BEST_SCORE: 'gridpop:bestScore',
       TOTAL_LINES: 'gridpop:totalLines',
-      TUTORIAL_DONE: 'gridpop:tutorialDone',
+      TUTORIAL_DONE: 'gridpop:tutorialDoneV2',
       SETTINGS: 'gridpop:settings',
     });
 
@@ -2701,10 +2701,15 @@
 
       _drawTutorial(tutorial, state) {
         if (!tutorial || !tutorial.active) return;
+        if (tutorial.step === 3) {
+          this._drawTutorialInfo(tutorial);
+          return;
+        }
         var piece = state.tray[tutorial.pieceIndex];
         if (!piece) return;
         var pieceBounds = this.getTrayPieceBounds(tutorial.pieceIndex, piece);
         if (!pieceBounds) return;
+        var card = this._getTutorialCard();
 
         var targetCells = [];
         var minX = Infinity;
@@ -2723,18 +2728,18 @@
         }
         if (!targetCells.length) return;
 
-        var targetBounds = {
+        var targetBounds = this._tutorialSafeRect({
           x: minX - 8,
           y: minY - 8,
           w: maxX - minX + 16,
           h: maxY - minY + 16,
-        };
-        var sourceHole = {
+        });
+        var sourceHole = this._tutorialSafeRect({
           x: pieceBounds.x - 9,
           y: pieceBounds.y - 9,
           w: pieceBounds.w + 18,
           h: pieceBounds.h + 18,
-        };
+        });
         var ctx = this.ctx;
         var pulse = 0.65 + Math.sin(this.time * 4.2) * 0.2;
 
@@ -2767,7 +2772,13 @@
             ctx.stroke();
           }
           var rowW = rowLast.x + rowLast.w - rowFirst.x;
-          this._roundRect(rowFirst.x - 3, rowFirst.y - 3, rowW + 6, rowFirst.h + 6, 7);
+          var rowBounds = this._tutorialSafeRect({
+            x: rowFirst.x - 3,
+            y: rowFirst.y - 3,
+            w: rowW + 6,
+            h: rowFirst.h + 6,
+          });
+          this._roundRect(rowBounds.x, rowBounds.y, rowBounds.w, rowBounds.h, 7);
           ctx.strokeStyle = 'rgba(255,214,110,' + (0.48 + pulse * 0.25) + ')';
           ctx.lineWidth = 2;
           if (ctx.setLineDash) ctx.setLineDash([6, 5]);
@@ -2797,8 +2808,15 @@
         var sy = pieceBounds.y + pieceBounds.h / 2;
         var tx = targetBounds.x + targetBounds.w / 2;
         var ty = targetBounds.y + targetBounds.h / 2;
+        var safeL = this.safe.left + 10;
+        var safeT = this.safe.top + 10;
+        var safeR = this.width - this.safe.right - 10;
+        var safeB = this.height - this.safe.bottom - 10;
+        tx = clamp(tx, safeL + 14, safeR - 14);
+        ty = clamp(ty, safeT + 14, safeB - 14);
         var cpX = (sx + tx) / 2;
         var cpY = Math.min(sy, ty) - clamp(Math.abs(sy - ty) * 0.22, 44, 130);
+        cpY = Math.max(safeT + 12, cpY);
 
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -2813,6 +2831,8 @@
         var inv = 1 - progress;
         var hx = inv * inv * sx + 2 * inv * progress * cpX + progress * progress * tx;
         var hy = inv * inv * sy + 2 * inv * progress * cpY + progress * progress * ty;
+        hx = clamp(hx, safeL + 26, safeR - 26);
+        hy = clamp(hy, safeT + 26, safeB - 26);
 
         ctx.beginPath();
         ctx.arc(hx, hy, 13 + pulse * 3, 0, Math.PI * 2);
@@ -2834,6 +2854,175 @@
         ctx.strokeStyle = 'rgba(255,229,145,0.8)';
         ctx.lineWidth = 2;
         ctx.stroke();
+        ctx.restore();
+
+        this._drawTutorialCard(tutorial, card);
+      }
+
+      _tutorialSafeRect(rect) {
+        var pad = 8;
+        var left = this.safe.left + pad;
+        var top = this.safe.top + pad;
+        var right = this.width - this.safe.right - pad;
+        var bottom = this.height - this.safe.bottom - pad;
+        var w = Math.max(1, Math.min(rect.w, right - left));
+        var h = Math.max(1, Math.min(rect.h, bottom - top));
+        return {
+          x: clamp(rect.x, left, right - w),
+          y: clamp(rect.y, top, bottom - h),
+          w: w,
+          h: h,
+        };
+      }
+
+      _getTutorialCard() {
+        var board = this.layout.board;
+        return this._tutorialSafeRect({
+          x: board.x + 8,
+          y: board.y + 8,
+          w: board.size - 16,
+          h: 94,
+        });
+      }
+
+      _getTutorialInfoCard() {
+        var w = clamp(this.width - 36, 270, 340);
+        var h = 210;
+        return this._tutorialSafeRect({
+          x: (this.width - w) / 2,
+          y: (this.height - h) / 2,
+          w: w,
+          h: h,
+        });
+      }
+
+      _getTutorialSkipRect(tutorial) {
+        var card = tutorial && tutorial.step === 3 ? this._getTutorialInfoCard() : this._getTutorialCard();
+        return { x: card.x + card.w - 58, y: card.y + 8, w: 48, h: 24 };
+      }
+
+      _getTutorialNextRect() {
+        var card = this._getTutorialInfoCard();
+        var w = Math.min(190, card.w - 36);
+        return {
+          x: card.x + (card.w - w) / 2,
+          y: card.y + card.h - 52,
+          w: w,
+          h: 40,
+        };
+      }
+
+      hitTutorialSkip(tutorial, x, y) {
+        if (!tutorial || !tutorial.active) return false;
+        var rect = this._getTutorialSkipRect(tutorial);
+        return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+      }
+
+      hitTutorialNext(tutorial, x, y) {
+        if (!tutorial || !tutorial.active || tutorial.step !== 3) return false;
+        var rect = this._getTutorialNextRect();
+        return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+      }
+
+      _drawTutorialSkip(tutorial) {
+        var ctx = this.ctx;
+        var rect = this._getTutorialSkipRect(tutorial);
+        ctx.save();
+        this._roundRect(rect.x, rect.y, rect.w, rect.h, rect.h / 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,214,110,0.45)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(235,243,255,0.82)';
+        ctx.font = font(600, 10);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('跳过', rect.x + rect.w / 2, rect.y + rect.h / 2 + 0.5);
+        ctx.restore();
+      }
+
+      _drawTutorialCard(tutorial, card) {
+        var ctx = this.ctx;
+        ctx.save();
+        this._roundRect(card.x, card.y, card.w, card.h, 14);
+        ctx.fillStyle = 'rgba(8,15,27,0.94)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,214,110,0.30)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        this._roundRect(card.x + 12, card.y + 13, 3, card.h - 26, 2);
+        ctx.fillStyle = 'rgba(255,201,60,0.9)';
+        ctx.fill();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FFE08A';
+        ctx.font = font(800, 13);
+        ctx.fillText(tutorial.title || '新手引导', card.x + 24, card.y + 22);
+
+        ctx.fillStyle = 'rgba(225,237,255,0.92)';
+        ctx.font = font(600, 10.5);
+        var lines = tutorial.lines || [];
+        for (var i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], card.x + 24, card.y + 44 + i * 17);
+        }
+
+        this._drawTutorialSkip(tutorial);
+        ctx.restore();
+      }
+
+      _drawTutorialInfo(tutorial) {
+        var ctx = this.ctx;
+        var card = this._getTutorialInfoCard();
+        var button = this._getTutorialNextRect();
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(3,7,13,0.74)';
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        this._roundRect(card.x, card.y, card.w, card.h, 22);
+        var bg = ctx.createLinearGradient(card.x, card.y, card.x, card.y + card.h);
+        bg.addColorStop(0, '#172742');
+        bg.addColorStop(1, '#0C1729');
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,214,110,0.36)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FFE08A';
+        ctx.font = font(800, 11);
+        ctx.fillText('完成前最后一步', card.x + card.w / 2, card.y + 34);
+
+        ctx.fillStyle = '#F6F8FF';
+        ctx.font = font(900, 24);
+        ctx.fillText(tutorial.title || '连击加分', card.x + card.w / 2, card.y + 70);
+
+        ctx.fillStyle = 'rgba(225,237,255,0.88)';
+        ctx.font = font(600, 12);
+        var lines = tutorial.lines || [];
+        for (var i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], card.x + card.w / 2, card.y + 104 + i * 20);
+        }
+
+        this._roundRect(button.x, button.y + 4, button.w, button.h, button.h / 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.30)';
+        ctx.fill();
+        this._roundRect(button.x, button.y, button.w, button.h, button.h / 2);
+        var buttonBg = ctx.createLinearGradient(button.x, button.y, button.x, button.y + button.h);
+        buttonBg.addColorStop(0, '#FFD45E');
+        buttonBg.addColorStop(1, '#FFA52E');
+        ctx.fillStyle = buttonBg;
+        ctx.fill();
+        ctx.fillStyle = '#3A2200';
+        ctx.font = font(800, 14);
+        ctx.fillText('开始游戏', button.x + button.w / 2, button.y + button.h / 2);
+
+        this._drawTutorialSkip(tutorial);
         ctx.restore();
       }
 
@@ -5216,6 +5405,21 @@
         return;
       }
 
+      if (game.tutorial && game.tutorial.active) {
+        if (game.renderer.hitTutorialSkip(game.tutorial, point.x, point.y)) {
+          finishTutorial(game, game.tutorial.step !== 3);
+          return;
+        }
+        if (
+          game.tutorial.step === 3 &&
+          game.renderer.hitTutorialNext(game.tutorial, point.x, point.y)
+        ) {
+          finishTutorial(game, false);
+          return;
+        }
+        if (game.tutorial.step === 3) return;
+      }
+
       if (game.renderer.hitSettings(point.x, point.y)) {
         openSettings(game);
         return;
@@ -5454,7 +5658,22 @@
         pieceIndex: 0,
         row: 6,
         col: 3,
+        title: '第 1 步 · 拖动方块',
+        lines: ['按住下方高亮的方块，拖到棋盘上的虚线框内。'],
       };
+    }
+
+    function finishTutorial(game, restart) {
+      game.tutorial = null;
+      game.shouldTutorial = false;
+      game.platform.setStorage(STORAGE_KEYS.TUTORIAL_DONE, true);
+      safePlaySound(game.audio, 'button');
+      if (restart) {
+        game.state.startNewGame();
+        game.renderer.clearEffects();
+        game.drag = null;
+        game.screen = 'playing';
+      }
     }
 
     function advanceTutorial(game) {
@@ -5467,12 +5686,24 @@
           pieceIndex: 1,
           row: 9,
           col: 9,
+          title: '第 2 步 · 填满整行',
+          lines: ['把单格方块放到右下角，填满底行即可消除。'],
         };
         return;
       }
-      game.tutorial = null;
-      game.shouldTutorial = false;
-      game.platform.setStorage(STORAGE_KEYS.TUTORIAL_DONE, true);
+      if (tutorial.step === 2) {
+        game.tutorial = {
+          active: true,
+          step: 3,
+          title: '连击加分',
+          lines: [
+            '连续消除会叠加倍率，一次消多行分数更高。',
+            '点击「开始游戏」继续挑战。',
+          ],
+        };
+        return;
+      }
+      finishTutorial(game, false);
     }
 
     function getGame() {
