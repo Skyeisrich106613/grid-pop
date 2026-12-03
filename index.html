@@ -956,6 +956,8 @@
        * @param {Object} [options]
        * @param {number} [options.bestScore] 从本地存储读出的历史最高分
        * @param {number} [options.boardSize] 默认 10
+       * @param {number} [options.traySize] 默认 3
+       * @param {boolean} [options.initialFill] 是否生成开局随机预置，默认 true
        * @param {Function} [options.rng] 可注入随机函数（测试用）
        */
       constructor(options) {
@@ -964,6 +966,7 @@
         this.bestScore = Math.max(0, Number(opts.bestScore) || 0);
         this.rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
         this.traySize = opts.traySize || CONSTANTS.TRAY_SIZE;
+        this.initialFill = opts.initialFill !== false;
 
         this.score = 0;
         this.combo = 0;
@@ -991,7 +994,101 @@
         this.newRecord = false;
         this.bestBeforeRun = this.bestScore;
         this.tray = [];
+        if (this.initialFill) this._seedOpeningBoard();
         this.refillTray();
+        if (this.initialFill) this._ensureOpeningPlayable();
+      }
+
+      /**
+       * 开局预置：在棋盘上放 11–14 个方块，分成 2–4 个随机小簇。
+       * 规则：每行/列最多 6 格、不会预置出完整行/列、最终至少有一块托盘方块可放。
+       * 只在 startNewGame 时调用，不参与后续放置/消除逻辑。
+       */
+      _seedOpeningBoard() {
+        var size = this.board.size;
+        var maxPerLine = Math.max(4, Math.floor(size * 0.6));
+        var target = 11 + Math.floor(this.rng() * 4);
+        var clusterCount = 3 + Math.floor(this.rng() * 2);
+        var rowCount = new Array(size).fill(0);
+        var colCount = new Array(size).fill(0);
+        var placed = 0;
+        var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+        for (var cluster = 0; cluster < clusterCount && placed < target; cluster++) {
+          var clusterSize = Math.min(target - placed, 4 + Math.floor(this.rng() * 2));
+          var start = this._randomEmptyCell(rowCount, colCount, maxPerLine);
+          if (!start) break;
+
+          var colorId = Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+          var cells = [start];
+          var keys = {};
+          keys[start.row + ':' + start.col] = true;
+          this.board.cells[start.row][start.col] = colorId;
+          rowCount[start.row] += 1;
+          colCount[start.col] += 1;
+          placed += 1;
+
+          for (var step = 1; step < clusterSize; step++) {
+            var frontier = [];
+            for (var i = 0; i < cells.length; i++) {
+              for (var d = 0; d < dirs.length; d++) {
+                var nr = cells[i].row + dirs[d][0];
+                var nc = cells[i].col + dirs[d][1];
+                var key = nr + ':' + nc;
+                if (nr < 0 || nc < 0 || nr >= size || nc >= size) continue;
+                if (keys[key] || this.board.cells[nr][nc] !== -1) continue;
+                if (rowCount[nr] >= maxPerLine || colCount[nc] >= maxPerLine) continue;
+                frontier.push({ row: nr, col: nc, key: key });
+              }
+            }
+            if (!frontier.length) break;
+            var next = frontier[Math.floor(this.rng() * frontier.length)];
+            keys[next.key] = true;
+            this.board.cells[next.row][next.col] = colorId;
+            rowCount[next.row] += 1;
+            colCount[next.col] += 1;
+            cells.push({ row: next.row, col: next.col });
+            placed += 1;
+          }
+        }
+
+        this.board._recount();
+      }
+
+      _randomEmptyCell(rowCount, colCount, maxPerLine) {
+        var size = this.board.size;
+        var candidates = [];
+        for (var r = 0; r < size; r++) {
+          for (var c = 0; c < size; c++) {
+            if (this.board.cells[r][c] === -1 && rowCount[r] < maxPerLine && colCount[c] < maxPerLine) {
+              candidates.push({ row: r, col: c });
+            }
+          }
+        }
+        if (!candidates.length) return null;
+        return candidates[Math.floor(this.rng() * candidates.length)];
+      }
+
+      /**
+       * 极少数随机局面可能让当前托盘三块都放不下。逐步移除预置格，
+       * 直到至少有一块能放；最坏情况清空开局，保证不会一开局就死局。
+       */
+      _ensureOpeningPlayable() {
+        var guard = 0;
+        while (!this.hasMove() && guard < 24) {
+          var occupied = [];
+          for (var r = 0; r < this.board.size; r++) {
+            for (var c = 0; c < this.board.size; c++) {
+              if (this.board.cells[r][c] !== -1) occupied.push({ row: r, col: c });
+            }
+          }
+          if (!occupied.length) break;
+          var pick = occupied[Math.floor(this.rng() * occupied.length)];
+          this.board.cells[pick.row][pick.col] = -1;
+          this.board._recount();
+          guard += 1;
+        }
+        if (!this.hasMove()) this.board.reset();
       }
 
       refillTray() {
@@ -1262,6 +1359,7 @@
         this.flashes = [];
         this.scorePopups = [];
         this.placePops = [];
+        this.clearPops = [];
         this.comboBanner = null;
         this.shakeTime = 0;
         this.shakeMagnitude = 0;
@@ -1644,6 +1742,10 @@
         for (i = this.placePops.length - 1; i >= 0; i--) {
           this.placePops[i].life -= delta;
           if (this.placePops[i].life <= 0) this.placePops.splice(i, 1);
+        }
+        for (i = this.clearPops.length - 1; i >= 0; i--) {
+          this.clearPops[i].life -= delta;
+          if (this.clearPops[i].life <= 0) this.clearPops.splice(i, 1);
         }
 
         if (this.comboBanner) {
@@ -2449,23 +2551,43 @@
           });
         }
 
-        // 粒子
-        var maxParticles = 140;
+        // 被消除方块：先放大、闪光，再淡出。
+        var burstCells = [];
+        for (var b = 0; b < result.removedCells.length; b++) {
+          if (result.removedCells[b].colorId >= 0) burstCells.push(result.removedCells[b]);
+        }
+        if (burstCells.length) {
+          this.clearPops.push({
+            cells: burstCells,
+            life: 0.3,
+            duration: 0.3,
+            bright: (result.combo || 0) >= 2,
+          });
+          if (this.clearPops.length > 4) this.clearPops.shift();
+        }
+
+        // 粒子：普通消除少量，连击更多、更亮。
+        var comboBoost = (result.combo || 0) >= 2;
+        var maxParticles = comboBoost ? 180 : 120;
+        var perCell = comboBoost ? 3 : 2;
         for (var k = 0; k < result.removedCells.length; k++) {
           var removed = result.removedCells[k];
           if (removed.colorId < 0) continue;
           var rect = this._cellRect(removed.row, removed.col);
-          var count = this.particles.length > maxParticles - 6 ? 1 : 2;
+          var count = this.particles.length > maxParticles - perCell ? 1 : perCell;
           for (var p = 0; p < count; p++) {
             if (this.particles.length >= maxParticles) break;
             var color = colorFor(removed.colorId);
             this.particles.push({
               x: rect.x + rect.w * (0.3 + Math.random() * 0.4),
               y: rect.y + rect.h * (0.3 + Math.random() * 0.4),
-              vx: (Math.random() - 0.5) * 260,
-              vy: -90 - Math.random() * 190,
-              size: Math.max(2, rect.w * (0.10 + Math.random() * 0.14)),
-              color: Math.random() > 0.45 ? color.base : color.light,
+              vx: (Math.random() - 0.5) * (comboBoost ? 310 : 260),
+              vy: -90 - Math.random() * (comboBoost ? 230 : 190),
+              size: Math.max(2, rect.w * (0.10 + Math.random() * 0.14) * (comboBoost ? 1.16 : 1)),
+              color: comboBoost
+                ? (Math.random() > 0.35 ? '#FFFFFF' : color.light)
+                : (Math.random() > 0.45 ? color.base : color.light),
+              bright: comboBoost,
               life: 0.55 + Math.random() * 0.45,
               maxLife: 1,
               rot: Math.random() * Math.PI,
@@ -2507,9 +2629,13 @@
           });
         }
 
-        if (result.clearedLines >= 2) {
+        if (result.clearedLines > 0) {
+          // 任意消除都轻震一下；连击/多消略强，但保持短促。
           this.shakeTime = TIMING.SCREEN_SHAKE;
-          this.shakeMagnitude = Math.min(9, 3 + result.clearedLines * 1.2);
+          this.shakeMagnitude = 2.2 + Math.min(
+            3.2,
+            result.clearedLines * 0.7 + (result.combo || 0) * 0.25
+          );
         }
       }
 
@@ -2651,8 +2777,41 @@
         ctx.restore();
       }
 
+      _drawClearPops() {
+        var ctx = this.ctx;
+        for (var i = 0; i < this.clearPops.length; i++) {
+          var pop = this.clearPops[i];
+          var t = 1 - pop.life / pop.duration;
+          var ease = 1 - Math.pow(1 - t, 2);
+          var scale = 1 + 0.38 * ease;
+          var alpha = clamp(1 - Math.pow(t, 1.55), 0, 1);
+          var flash = Math.max(0, 1 - t * 3.4);
+
+          for (var j = 0; j < pop.cells.length; j++) {
+            var cell = pop.cells[j];
+            var rect = this._cellRect(cell.row, cell.col);
+            var radius = Math.max(3, rect.w * 0.2);
+            ctx.save();
+            ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+            ctx.scale(scale, scale);
+            this._drawBlock(-rect.w / 2, -rect.h / 2, rect.w, cell.colorId, alpha);
+            if (flash > 0) {
+              ctx.globalAlpha = flash * (pop.bright ? 0.78 : 0.55);
+              if (pop.bright) ctx.globalCompositeOperation = 'lighter';
+              this._roundRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h, radius);
+              ctx.fillStyle = pop.bright ? '#FFF7C9' : '#FFFFFF';
+              ctx.fill();
+              ctx.globalCompositeOperation = 'source-over';
+            }
+            ctx.restore();
+          }
+        }
+      }
+
       _drawEffects() {
         var ctx = this.ctx;
+
+        this._drawClearPops();
 
         // 粒子
         for (var i = 0; i < this.particles.length; i++) {
@@ -2660,6 +2819,7 @@
           var alpha = clamp(p.life / 0.36, 0, 1);
           ctx.save();
           ctx.globalAlpha = alpha;
+          if (p.bright) ctx.globalCompositeOperation = 'lighter';
           ctx.translate(p.x, p.y);
           ctx.rotate(p.rot);
           ctx.fillStyle = p.color;
@@ -3368,7 +3528,8 @@
     'use strict';
 
     var AudioContextClass = root.AudioContext || root.webkitAudioContext;
-    var STEP_DURATION = 60 / 72 / 4; // 72 BPM，十六分音符
+    var BPM = 82;
+    var STEP_DURATION = 60 / BPM / 4; // 十六分音符
     var STEP_COUNT = 64;
 
     // D 大调色彩的和弦进行：Dmaj7 / Bm7 / Gmaj7 / A7
@@ -3379,11 +3540,17 @@
       { bass: 55.0, notes: [110.0, 138.59, 164.81, 196.0] },
     ];
 
-    // D 大调五声音阶。节奏留白较多，避免干扰操作。
+    // D 大调五声音阶。64 步旋律，四小节各有不同走向，避免每小节重复。
     var MELODY = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
     var MELODY_STEPS = [
-      -1, -1, 2, -1, 4, -1, -1, 3,
-      2, -1, -1, 4, -1, 5, -1, -1,
+      // Dmaj7
+      0, -1, 2, -1, 4, -1, 3, -1, 2, -1, 4, -1, 5, -1, 4, 3,
+      // Bm7
+      2, -1, 1, -1, 2, -1, 4, -1, 3, -1, 2, -1, 1, -1, 2, -1,
+      // Gmaj7
+      4, -1, 3, -1, 2, -1, 0, -1, 2, -1, 4, -1, 5, -1, 6, 5,
+      // A7
+      4, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, 4, -1, 2, -1,
     ];
 
     function clamp(value, min, max) {
@@ -3408,6 +3575,8 @@
         this.master = null;
         this.sfxBus = null;
         this.musicBus = null;
+        this.musicLevel = null;
+        this.musicBoost = null;
         this.delay = null;
         this.sfxBuffers = {};
         this.sfxAvailable = true;
@@ -3417,6 +3586,7 @@
         this.lastMusicError = null;
         this.nextStepTime = 0;
         this.stepIndex = 0;
+        this.currentBar = 0;
         this.lastSound = null;
         this.playCount = 0;
         this._visibilityHandler = null;
@@ -3501,8 +3671,12 @@
         var musicLevel = ctx.createGain();
         musicLevel.gain.value = this.musicVolume;
         this.musicLevel = musicLevel;
+        var musicBoost = ctx.createGain();
+        musicBoost.gain.value = 1;
+        this.musicBoost = musicBoost;
         musicBus.connect(musicLevel);
-        musicLevel.connect(master);
+        musicLevel.connect(musicBoost);
+        musicBoost.connect(master);
 
         var delay = null;
         try {
@@ -3589,6 +3763,42 @@
         } catch (err) {
           if (this.sfxBus) this.sfxBus.gain.value = this.sfxVolume;
           if (this.musicLevel) this.musicLevel.gain.value = this.musicVolume;
+        }
+      }
+
+      /**
+       * 消除时短暂抬高 BGM，并叠加一层当前和弦的高音和声。
+       * 音量 0 时 musicLevel 已为 0，因此不会漏音。
+       */
+      accentMusic(lines, combo) {
+        if (!this.supported || !this.ctx || !this.musicBoost || this.muted) return false;
+        try {
+          var now = this.ctx.currentTime;
+          var lineCount = clamp(Number(lines) || 1, 1, 4);
+          var comboCount = clamp(Number(combo) || 1, 1, 8);
+          var boost = 1 + Math.min(0.3, 0.1 + lineCount * 0.035 + comboCount * 0.012);
+          var gain = this.musicBoost.gain;
+          gain.cancelScheduledValues(now);
+          gain.setValueAtTime(1, now);
+          gain.linearRampToValueAtTime(boost, now + 0.035);
+          gain.exponentialRampToValueAtTime(1, now + 0.5);
+
+          var chord = CHORDS[this.currentBar % CHORDS.length];
+          for (var n = 0; n < chord.notes.length; n++) {
+            this._tone({
+              when: now + 0.012 + n * 0.018,
+              freq: chord.notes[n] * 2,
+              type: 'sine',
+              duration: 0.55,
+              gain: 0.012 + Math.min(0.008, comboCount * 0.0012),
+              attack: 0.01,
+              filter: 3400,
+              dest: this.musicBus,
+            });
+          }
+          return true;
+        } catch (err) {
+          return false;
         }
       }
 
@@ -3802,39 +4012,52 @@
         var bar = Math.floor(step / 16) % 4;
         var inBar = step % 16;
         var chord = CHORDS[bar];
+        this.currentBar = bar;
 
         // 和弦铺底：每小节开始
         if (inBar === 0) {
           for (var n = 0; n < chord.notes.length; n++) {
-            this._pad(chord.notes[n], time, 3.8, n === 0 ? 0.04 : 0.026);
+            this._pad(chord.notes[n], time, 3.8, n === 0 ? 0.034 : 0.022);
           }
           this._tone({
             when: time,
-            freq: chord.bass,
+            freq: chord.bass * 2,
             type: 'sine',
-            duration: 1.6,
-            gain: 0.042,
-            attack: 0.3,
-            filter: 420,
+            duration: 1.4,
+            gain: 0.036,
+            attack: 0.22,
+            filter: 520,
             dest: this.musicBus,
           });
         }
 
-        // 稀疏琶音，柔和的钟琴质感
-        if (inBar === 2 || inBar === 7 || inBar === 11 || inBar === 14) {
-          var index = MELODY_STEPS[inBar];
-          if (index >= 0) {
-            this._tone({
-              when: time,
-              freq: MELODY[index],
-              type: 'sine',
-              duration: 0.9,
-              gain: 0.028,
-              attack: 0.015,
-              filter: 2600,
-              dest: this.musicBus,
-            });
-          }
+        // 小节中点的低音脉冲，增加轻微律动，但不过度抢旋律。
+        if (inBar === 8) {
+          this._tone({
+            when: time,
+            freq: chord.bass * 2,
+            type: 'sine',
+            duration: 0.32,
+            gain: 0.014,
+            attack: 0.01,
+            filter: 460,
+            dest: this.musicBus,
+          });
+        }
+
+        // 64 步旋律：四小节各有不同走向，带少量留白。
+        var index = MELODY_STEPS[step];
+        if (index >= 0) {
+          this._tone({
+            when: time,
+            freq: MELODY[index],
+            type: index % 2 === 0 ? 'sine' : 'triangle',
+            duration: 0.64,
+            gain: 0.034,
+            attack: 0.012,
+            filter: 2800,
+            dest: this.musicBus,
+          });
         }
       }
 
@@ -4507,6 +4730,17 @@
       }
     }
 
+    function safeAccentMusic(audio, lines, combo) {
+      try {
+        if (audio && typeof audio.accentMusic === 'function') {
+          return audio.accentMusic(lines, combo);
+        }
+      } catch (err) {
+        // 消除和声失败不能影响主流程
+      }
+      return false;
+    }
+
     function reportBootError(err) {
       console.error('[GridPop] boot failed', err);
       if (typeof document !== 'undefined') {
@@ -5071,6 +5305,7 @@
       if (result.clearedLines > 0) {
         safePlaySound(game.audio, 'clear', { lines: result.clearedLines });
         if (result.combo >= 2) safePlaySound(game.audio, 'combo', { combo: result.combo });
+        safeAccentMusic(game.audio, result.clearedLines, result.combo);
       }
       if (result.gameOver) {
         if (game.gameoverSoundTimer) clearTimeout(game.gameoverSoundTimer);
