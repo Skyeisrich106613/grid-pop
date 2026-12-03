@@ -2086,7 +2086,7 @@
             for (var c = 0; c < N; c++) {
               var x = c * (board.cell + board.gap);
               var y = r * (board.cell + board.gap);
-              this._roundRect(x, y, board.cell, board.cell, Math.max(3, board.cell * 0.2));
+              this._roundRect(x, y, board.cell, board.cell, Math.max(3, board.cell * 0.26));
               ctx.fillStyle = 'rgba(255,255,255,0.042)';
               ctx.fill();
               if (board.cell > 17) {
@@ -2139,7 +2139,7 @@
             for (var c = 0; c < N; c++) {
               if (state.board.cells[r][c] !== -1) continue;
               var pos = this._cellRect(r, c);
-              this._roundRect(pos.x, pos.y, pos.w, pos.h, Math.max(3, board.cell * 0.20));
+              this._roundRect(pos.x, pos.y, pos.w, pos.h, Math.max(3, board.cell * 0.26));
               ctx.fillStyle = 'rgba(255,255,255,0.042)';
               ctx.fill();
               if (board.cell > 17) {
@@ -2240,7 +2240,7 @@
             var cc = preview.col + piece.cells[i].col;
             var rect = this._cellRect(rr, cc);
             var color = colorFor(piece.colorId);
-            this._roundRect(rect.x, rect.y, rect.w, rect.h, Math.max(3, board.cell * 0.2));
+            this._roundRect(rect.x, rect.y, rect.w, rect.h, Math.max(3, board.cell * 0.28));
             ctx.fillStyle = rgba(color.light, 0.13);
             ctx.fill();
             ctx.strokeStyle = rgba(color.light, 0.6);
@@ -2255,7 +2255,7 @@
             if (r2 < 0 || c2 < 0 || r2 >= N || c2 >= N) continue;
             if (drag.stateBoard && drag.stateBoard[r2][c2] !== -1) {
               var hit = this._cellRect(r2, c2);
-              this._roundRect(hit.x, hit.y, hit.w, hit.h, Math.max(3, board.cell * 0.2));
+              this._roundRect(hit.x, hit.y, hit.w, hit.h, Math.max(3, board.cell * 0.28));
               ctx.fillStyle = 'rgba(255,82,95,0.42)';
               ctx.fill();
               ctx.strokeStyle = 'rgba(255,130,140,0.9)';
@@ -2277,7 +2277,7 @@
 
           for (var n = 0; n < N; n++) {
             var rect = f.type === 'row' ? this._cellRect(f.index, n) : this._cellRect(n, f.index);
-            this._roundRect(rect.x, rect.y, rect.w, rect.h, Math.max(3, board.cell * 0.2));
+            this._roundRect(rect.x, rect.y, rect.w, rect.h, Math.max(3, board.cell * 0.28));
             ctx.fillStyle = 'rgba(255,205,80,' + alpha + ')';
             ctx.fill();
             ctx.strokeStyle = 'rgba(255,236,150,' + alpha * 0.9 + ')';
@@ -2456,7 +2456,8 @@
         var key = colorId + '|' + Math.round(size * 10) + '|' + this.dpr;
         if (this._blockSprites[key]) return this._blockSprites[key];
         try {
-          var pad = 2;
+          // 留出阴影和柔光的绘制空间，避免圆角/投影被贴图裁掉。
+          var pad = Math.max(4, Math.ceil(size * 0.2));
           var canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.ceil((size + pad * 2) * this.dpr));
           canvas.height = Math.max(1, Math.ceil((size + pad * 2) * this.dpr));
@@ -2480,37 +2481,96 @@
         if (size <= 0.5) return;
         var ctx = this.ctx;
         var color = colorFor(colorId);
-        var radius = Math.max(2, size * 0.21);
-        ctx.globalAlpha = alpha == null ? 1 : alpha;
+        var radius = Math.max(3, size * 0.30);
+        var bottom = Math.max(1, size * 0.045);
+        var a = alpha == null ? 1 : alpha;
+        // 浏览器会把方块烘焙成贴图，可以放心使用渐变/阴影；
+        // 没有离屏 canvas 的小游戏环境使用简化绘制，优先保证 60 FPS。
+        var rich = this._spriteSupported;
 
-        // 底部暗色，形成轻微厚度
-        this._roundRect(x, y + Math.max(0.5, size * 0.035), size, size, radius);
-        ctx.fillStyle = color.dark;
-        ctx.fill();
+        ctx.save();
+        ctx.globalAlpha = a;
 
-        // 主体
-        this._roundRect(x, y, size, size - Math.max(0.5, size * 0.035), radius);
-        ctx.fillStyle = color.base;
-        ctx.fill();
-
-        // 上半部高光
-        var glossH = size * 0.39;
-        this._roundRect(x + size * 0.08, y + size * 0.07, size * 0.84, glossH, Math.max(1, radius * 0.72));
-        ctx.fillStyle = 'rgba(255,255,255,0.19)';
-        ctx.fill();
-
-        // 左上角小亮点
-        if (size > 10) {
-          this._roundRect(x + size * 0.16, y + size * 0.6, size * 0.2, size * 0.12, size * 0.06);
-          ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        // 底部柔影：只绘制一次到方块贴图里，运行时不会逐帧 shadowBlur。
+        if (rich) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(2, 7, 15, 0.30)';
+          ctx.shadowBlur = Math.max(2, size * 0.12);
+          ctx.shadowOffsetY = Math.max(1, size * 0.07);
+          this._roundRect(x, y + bottom, size, size, radius);
+          ctx.fillStyle = color.dark;
+          ctx.fill();
+          ctx.restore();
+        } else {
+          this._roundRect(x, y + bottom, size, size, radius);
+          ctx.fillStyle = color.dark;
           ctx.fill();
         }
 
+        // 主体：上浅下深，保留原配色但让颜色更通透。
+        this._roundRect(x, y, size, size - bottom, radius);
+        if (rich) {
+          var body = ctx.createLinearGradient(0, y, 0, y + size);
+          body.addColorStop(0, color.light);
+          body.addColorStop(0.48, color.base);
+          body.addColorStop(1, color.base);
+          ctx.fillStyle = body;
+        } else {
+          ctx.fillStyle = color.base;
+        }
+        ctx.fill();
+
+        if (rich) {
+          // 底部内阴影，增加软软的厚度。
+          var shade = ctx.createLinearGradient(0, y + size * 0.58, 0, y + size);
+          shade.addColorStop(0, 'rgba(0,0,0,0)');
+          shade.addColorStop(1, 'rgba(0,0,0,0.14)');
+          this._roundRect(x, y, size, size - bottom, radius);
+          ctx.fillStyle = shade;
+          ctx.fill();
+
+          // 顶部玻璃高光：渐变而不是一整块白色，边缘更柔。
+          var glossH = size * 0.44;
+          var gloss = ctx.createLinearGradient(0, y + size * 0.05, 0, y + size * 0.56);
+          gloss.addColorStop(0, 'rgba(255,255,255,0.36)');
+          gloss.addColorStop(0.58, 'rgba(255,255,255,0.10)');
+          gloss.addColorStop(1, 'rgba(255,255,255,0)');
+          this._roundRect(x + size * 0.09, y + size * 0.06, size * 0.82, glossH, Math.max(2, radius * 0.68));
+          ctx.fillStyle = gloss;
+          ctx.fill();
+
+          // 左上角柔光，模拟软萌的漫反射。
+          ctx.save();
+          this._roundRect(x, y, size, size - bottom, radius);
+          ctx.clip();
+          var shine = ctx.createRadialGradient(
+            x + size * 0.28,
+            y + size * 0.24,
+            0,
+            x + size * 0.28,
+            y + size * 0.24,
+            size * 0.32
+          );
+          shine.addColorStop(0, 'rgba(255,255,255,0.30)');
+          shine.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+          shine.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = shine;
+          ctx.fillRect(x, y, size, size);
+          ctx.restore();
+        } else {
+          // 简化版：保留高光，但不创建逐帧渐变。
+          this._roundRect(x + size * 0.10, y + size * 0.08, size * 0.80, size * 0.30, Math.max(2, radius * 0.62));
+          ctx.fillStyle = 'rgba(255,255,255,0.20)';
+          ctx.fill();
+        }
+
+        // 细描边让圆角边缘更清晰，同时不至于变硬。
         this._roundRect(x + 0.5, y + 0.5, size - 1, size - 1, radius);
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        ctx.lineWidth = Math.max(0.65, size * 0.026);
+        ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+        ctx.lineWidth = Math.max(0.7, size * 0.024);
         ctx.stroke();
-        ctx.globalAlpha = 1;
+
+        ctx.restore();
       }
 
       /* ============================================================
@@ -2790,7 +2850,7 @@
           for (var j = 0; j < pop.cells.length; j++) {
             var cell = pop.cells[j];
             var rect = this._cellRect(cell.row, cell.col);
-            var radius = Math.max(3, rect.w * 0.2);
+            var radius = Math.max(3, rect.w * 0.28);
             ctx.save();
             ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
             ctx.scale(scale, scale);
