@@ -1019,7 +1019,7 @@
       }
 
       /**
-       * 开局预置：用 6–7 个 3–4 格组合铺出 18–22 格。
+       * 开局预置：用 1 个单格 + 5–6 个 3–4 格组合铺出 18–22 格。
        * 形状包含横/竖条、L、T、方形、S/Z 等，并随机旋转。
        * 规则：每行/列最多 6 格、不会预置出完整行/列，最终至少两块托盘方块可放。
        * 只在 startNewGame 时调用，不参与后续放置/消除逻辑。
@@ -1041,7 +1041,17 @@
           shapeCount = 0;
           var usedShapes = {};
 
-          var wantShapes = 6 + Math.floor(this.rng() * 2);
+          // 保留单个方块：每局至少放 1 个单格作为点缀，其余仍是 3–4 格组合。
+          var accent = this._randomOpeningCell(rowCount, colCount, maxPerLine);
+          if (accent) {
+            this.board.cells[accent.row][accent.col] =
+              Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+            rowCount[accent.row] += 1;
+            colCount[accent.col] += 1;
+            placed = 1;
+          }
+
+          var wantShapes = 5 + Math.floor(this.rng() * 2);
           for (var s = 0; s < wantShapes && placed < target; s++) {
             var remaining = target - placed;
             var options = OPENING_SHAPES.filter(function (shape) {
