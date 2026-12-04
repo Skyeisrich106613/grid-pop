@@ -5679,14 +5679,14 @@
 
       if (game.tutorial && game.tutorial.active) {
         if (game.renderer.hitTutorialSkip(game.tutorial, point.x, point.y)) {
-          finishTutorial(game, game.tutorial.step !== 3);
+          finishTutorial(game, true);
           return;
         }
         if (
           game.tutorial.step === 3 &&
           game.renderer.hitTutorialNext(game.tutorial, point.x, point.y)
         ) {
-          finishTutorial(game, false);
+          finishTutorial(game, true);
           return;
         }
         if (game.tutorial.step === 3) return;
@@ -5998,7 +5998,7 @@
         };
         return;
       }
-      finishTutorial(game, false);
+      finishTutorial(game, true);
     }
 
     function getGame() {
