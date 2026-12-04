@@ -2990,16 +2990,16 @@
         if (!targetCells.length) return;
 
         var targetBounds = this._tutorialSafeRect({
-          x: minX - 8,
-          y: minY - 8,
-          w: maxX - minX + 16,
-          h: maxY - minY + 16,
+          x: minX - 3,
+          y: minY - 3,
+          w: maxX - minX + 6,
+          h: maxY - minY + 6,
         }, board);
         var sourceHole = this._tutorialSafeRect({
-          x: pieceBounds.x - 9,
-          y: pieceBounds.y - 9,
-          w: pieceBounds.w + 18,
-          h: pieceBounds.h + 18,
+          x: pieceBounds.x - 4,
+          y: pieceBounds.y - 4,
+          w: pieceBounds.w + 8,
+          h: pieceBounds.h + 8,
         }, tray);
         var ctx = this.ctx;
         var pulse = 0.65 + Math.sin(this.time * 4.2) * 0.2;
@@ -3009,13 +3009,13 @@
         ctx.fillStyle = 'rgba(3,7,13,0.68)';
         ctx.beginPath();
         ctx.rect(0, 0, this.width, this.height);
-        this._roundRectPath(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 16);
+        this._roundRectPath(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 10);
         this._roundRectPath(
           targetBounds.x,
           targetBounds.y,
           targetBounds.w,
           targetBounds.h,
-          12
+          8
         );
         ctx.fill('evenodd');
 
@@ -3034,12 +3034,12 @@
           }
           var rowW = rowLast.x + rowLast.w - rowFirst.x;
           var rowBounds = this._tutorialSafeRect({
-            x: rowFirst.x - 3,
-            y: rowFirst.y - 3,
-            w: rowW + 6,
-            h: rowFirst.h + 6,
+            x: rowFirst.x - 1,
+            y: rowFirst.y - 1,
+            w: rowW + 2,
+            h: rowFirst.h + 2,
           }, board);
-          this._roundRect(rowBounds.x, rowBounds.y, rowBounds.w, rowBounds.h, 7);
+          this._roundRect(rowBounds.x, rowBounds.y, rowBounds.w, rowBounds.h, 5);
           ctx.strokeStyle = 'rgba(255,214,110,' + (0.48 + pulse * 0.25) + ')';
           ctx.lineWidth = 2;
           if (ctx.setLineDash) ctx.setLineDash([6, 5]);
@@ -3059,7 +3059,7 @@
         }
 
         // 方块托盘的脉冲描边
-        this._roundRect(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 16);
+        this._roundRect(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 10);
         ctx.strokeStyle = 'rgba(255,201,60,' + (0.45 + pulse * 0.35) + ')';
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -3073,9 +3073,9 @@
         var safeT = this.safe.top + 10;
         var safeR = this.width - this.safe.right - 10;
         var safeB = this.height - this.safe.bottom - 10;
-        var handR = clamp(board.cell * 0.32, 7, 12);
-        var handRingR = handR + clamp(board.cell * 0.08, 3, 5);
-        var targetR = clamp(board.cell * 0.20, 6, 10);
+        var handR = clamp(board.cell * 0.22, 5, 8);
+        var handRingR = handR + clamp(board.cell * 0.045, 1.5, 3);
+        var targetR = clamp(board.cell * 0.14, 4, 6);
         tx = clamp(tx, safeL + targetR + 2, safeR - targetR - 2);
         ty = clamp(ty, safeT + targetR + 2, safeB - targetR - 2);
         var cpX = (sx + tx) / 2;
