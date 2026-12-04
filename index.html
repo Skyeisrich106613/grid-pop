@@ -985,6 +985,11 @@
         this.rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
         this.traySize = opts.traySize || CONSTANTS.TRAY_SIZE;
         this.initialFill = opts.initialFill !== false;
+        // 备用格：默认已解锁。未来接入广告时把 spareUnlocked 设为 false，
+        // 播放完成后调用 unlockSpareByAd() 即可。
+        this.spareUnlocked = opts.spareUnlocked !== false;
+        this.spareUnlockSource = this.spareUnlocked ? 'default' : 'locked';
+        this.spare = null;
 
         this.score = 0;
         this.combo = 0;
@@ -1012,6 +1017,7 @@
         this.newRecord = false;
         this.bestBeforeRun = this.bestScore;
         this.tray = [];
+        this.spare = null;
         if (this.initialFill) this._seedOpeningBoard();
         this.refillTray();
         if (this.initialFill) this._ensureOpeningPlayable();
@@ -1211,6 +1217,68 @@
         return this.tray;
       }
 
+      canUseSpare() {
+        return !!this.spareUnlocked;
+      }
+
+      /**
+       * 预留给广告解锁的接口。当前默认已解锁，不接真实广告。
+       * 未来：spareUnlocked=false → 用户看广告 → 播放完成调用本函数。
+       */
+      unlockSpareByAd() {
+        this.spareUnlocked = true;
+        this.spareUnlockSource = 'ad';
+        return true;
+      }
+
+      /**
+       * 把托盘中的某个方块临时放进备用格。不计分、不触发消除。
+       */
+      stashPiece(index) {
+        if (this.phase !== 'playing') return { ok: false, reason: 'GAME_OVER' };
+        if (!this.canUseSpare()) return { ok: false, reason: 'SPARE_LOCKED' };
+        if (this.spare) return { ok: false, reason: 'SPARE_OCCUPIED' };
+        var piece = this.tray[index];
+        if (!piece) return { ok: false, reason: 'PIECE_NOT_FOUND' };
+
+        this.tray[index] = null;
+        this.spare = piece;
+        return {
+          ok: true,
+          piece: piece,
+          spare: this.spare,
+          tray: this.tray.slice(),
+        };
+      }
+
+      /**
+       * 把备用格中的方块放回棋盘。复用正常放置的计分/消除/补充流程。
+       */
+      placeSpare(row, col) {
+        if (this.phase !== 'playing') return { ok: false, reason: 'GAME_OVER' };
+        if (!this.canUseSpare()) return { ok: false, reason: 'SPARE_LOCKED' };
+        if (!this.spare) return { ok: false, reason: 'SPARE_EMPTY' };
+
+        var piece = this.spare;
+        var proxyIndex = this.tray.length;
+        this.tray[proxyIndex] = piece;
+        this.spare = null;
+        var result = this.placePiece(proxyIndex, row, col);
+
+        if (!result.ok) {
+          this.spare = piece;
+          this.tray.splice(proxyIndex, 1);
+          return result;
+        }
+
+        if (!result.refilled) this.tray.splice(proxyIndex, 1);
+        result.index = -1;
+        result.fromSpare = true;
+        result.spare = this.spare;
+        result.tray = this.tray.slice();
+        return result;
+      }
+
       /**
        * 连击倍率：第 1 次消除 ×1，第 2 次 ×1.5，第 3 次 ×2……
        */
@@ -1234,7 +1302,8 @@
       }
 
       hasMove() {
-        return this.board.hasAnyValidPlacement(this.tray);
+        if (this.board.hasAnyValidPlacement(this.tray)) return true;
+        return !!this.spare && this.board.hasValidPlacement(this.spare);
       }
 
       remainingPieces() {
@@ -1580,9 +1649,9 @@
         var slotsTop = trayTop + hintH;
         var slotH = trayH - hintH;
         var slotGap = clamp(w * 0.026, 7, 14);
-        var slotW = (w - margin * 2 - slotGap * 2) / 3;
+        var slotW = (w - margin * 2 - slotGap * 3) / 4;
         var traySlots = [];
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < 4; i++) {
           traySlots.push({
             x: margin + i * (slotW + slotGap),
             y: slotsTop,
@@ -1624,6 +1693,7 @@
             slots: traySlots,
           },
           traySlots: traySlots,
+          spareSlot: traySlots[3],
           combo: {
             x: w / 2,
             y: board.y - clamp(boardSize * 0.045, 14, 26),
@@ -1660,12 +1730,12 @@
         var rightW = Math.max(130, w - margin - rightX);
 
         var slotGap = clamp(rightW * 0.035, 8, 16);
-        var slotW = Math.max(44, (rightW - slotGap * 2) / 3);
+        var slotW = Math.max(40, (rightW - slotGap * 3) / 4);
         var slotH = Math.min(boardSize * 0.64, h * 0.38, 180);
         var slotsY = boardY + Math.max(8, (boardSize - slotH) / 2 + 8);
 
         var traySlots = [];
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < 4; i++) {
           traySlots.push({
             x: rightX + i * (slotW + slotGap),
             y: slotsY,
@@ -1707,6 +1777,7 @@
             slots: traySlots,
           },
           traySlots: traySlots,
+          spareSlot: traySlots[3],
           combo: {
             x: boardX + boardSize / 2,
             y: boardY - 18,
@@ -2441,7 +2512,7 @@
           ctx.restore();
         }
 
-        for (var i = 0; i < tray.slots.length; i++) {
+        for (var i = 0; i < state.tray.length; i++) {
           var slot = tray.slots[i];
           ctx.save();
           this._roundRect(slot.x, slot.y, slot.w, slot.h, clamp(slot.h * 0.18, 10, 18));
@@ -2473,6 +2544,74 @@
           var bounds = this.getTrayPieceBounds(i, piece);
           this._drawPieceAt(piece, bounds.x, bounds.y, bounds.cell, 1);
         }
+
+        this._drawSpareSlot(state, drag);
+      }
+
+      _drawSpareSlot(state, drag) {
+        var slot = this.layout.spareSlot;
+        if (!slot) return;
+        var ctx = this.ctx;
+        ctx.save();
+        this._roundRect(slot.x, slot.y, slot.w, slot.h, clamp(slot.h * 0.18, 10, 18));
+        ctx.fillStyle = 'rgba(255,201,60,0.045)';
+        ctx.fill();
+        ctx.strokeStyle = state.spareUnlocked
+          ? 'rgba(255,201,60,0.30)'
+          : 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1;
+        if (ctx.setLineDash) ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(700, clamp(slot.h * 0.095, 8, 10));
+        ctx.fillStyle = state.spareUnlocked
+          ? 'rgba(255,224,138,0.72)'
+          : 'rgba(213,225,255,0.50)';
+        ctx.fillText(
+          state.spareUnlocked ? '备用' : '看广告解锁',
+          slot.x + slot.w / 2,
+          slot.y + clamp(slot.h * 0.10, 8, 12)
+        );
+
+        if (!state.spareUnlocked) {
+          ctx.restore();
+          return;
+        }
+
+        if (state.spare) {
+          if (drag && drag.fromSpare) {
+            ctx.restore();
+            return;
+          }
+          var spareIndex = this.layout.traySlots.length - 1;
+          var bounds = this.getTrayPieceBounds(spareIndex, state.spare);
+          if (bounds) this._drawPieceAt(state.spare, bounds.x, bounds.y + clamp(slot.h * 0.035, 2, 6), bounds.cell, 1);
+        } else {
+          var r = clamp(slot.w * 0.10, 4, 7);
+          ctx.strokeStyle = 'rgba(255,224,138,0.30)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(slot.x + slot.w / 2 - r, slot.y + slot.h * 0.58);
+          ctx.lineTo(slot.x + slot.w / 2 + r, slot.y + slot.h * 0.58);
+          ctx.moveTo(slot.x + slot.w / 2, slot.y + slot.h * 0.58 - r);
+          ctx.lineTo(slot.x + slot.w / 2, slot.y + slot.h * 0.58 + r);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      hitSpareSlot(x, y) {
+        var slot = this.layout && this.layout.spareSlot;
+        if (!slot) return false;
+        return x >= slot.x - 3 && y >= slot.y - 3 && x <= slot.x + slot.w + 3 && y <= slot.y + slot.h + 3;
+      }
+
+      pickSparePiece(x, y, state) {
+        if (!state || !state.spare || !state.spareUnlocked) return null;
+        return this.hitSpareSlot(x, y) ? state.spare : null;
       }
 
       getTrayPieceBounds(index, piece) {
@@ -2500,7 +2639,7 @@
 
       pickTrayPiece(x, y, state) {
         if (!this.layout) return -1;
-        for (var i = 0; i < this.layout.traySlots.length; i++) {
+        for (var i = 0; i < state.tray.length; i++) {
           var slot = this.layout.traySlots[i];
           if (x < slot.x - 3 || y < slot.y - 3 || x > slot.x + slot.w + 3 || y > slot.y + slot.h + 3) {
             continue;
@@ -5565,21 +5704,32 @@
       }
       if (game.drag) return;
 
-      var index = game.renderer.pickTrayPiece(point.x, point.y, game.state);
-      if (index < 0) return;
-
-      // 新手引导只允许拖动当前高亮的方块。
-      if (
-        game.tutorial &&
-        game.tutorial.active &&
-        index !== game.tutorial.pieceIndex
-      ) {
-        return;
+      var fromSpare = false;
+      var index = -1;
+      var piece = game.renderer.pickSparePiece(point.x, point.y, game.state);
+      if (piece) {
+        fromSpare = true;
+      } else {
+        index = game.renderer.pickTrayPiece(point.x, point.y, game.state);
+        if (index < 0) return;
+        // 新手引导只允许拖动当前高亮的方块。
+        if (
+          game.tutorial &&
+          game.tutorial.active &&
+          index !== game.tutorial.pieceIndex
+        ) {
+          return;
+        }
+        piece = game.state.tray[index];
       }
-
-      var piece = game.state.tray[index];
       if (!piece) return;
-      var bounds = game.renderer.getTrayPieceBounds(index, piece);
+
+      var bounds = fromSpare
+        ? game.renderer.getTrayPieceBounds(
+            game.renderer.layout.traySlots.length - 1,
+            piece
+          )
+        : game.renderer.getTrayPieceBounds(index, piece);
       if (!bounds) return;
 
       var inPiece =
@@ -5594,6 +5744,7 @@
 
       game.drag = {
         index: index,
+        fromSpare: fromSpare,
         piece: piece,
         pointerId: point.id,
         x: point.x,
@@ -5659,6 +5810,14 @@
       var drag = game.drag;
       if (!drag) return;
 
+      // 把托盘方块拖到备用格：只暂存，不进入放置/计分流程。
+      if (!drag.fromSpare && game.renderer.hitSpareSlot(point.x, point.y)) {
+        var stashed = game.state.stashPiece(drag.index);
+        if (stashed.ok) safePlaySound(game.audio, 'button');
+        game.drag = null;
+        return;
+      }
+
       drag.x = point.x;
       drag.y = point.y;
       _updatePreview(game, point);
@@ -5666,6 +5825,7 @@
       var preview = drag.preview;
       if (preview && preview.canPlace) {
         if (
+          !drag.fromSpare &&
           game.tutorial &&
           game.tutorial.active &&
           (preview.row !== game.tutorial.row || preview.col !== game.tutorial.col)
@@ -5673,7 +5833,7 @@
           game.drag = null;
           return;
         }
-        placeAndNotify(game, drag.index, preview.row, preview.col);
+        placeAndNotify(game, drag.index, preview.row, preview.col, drag.fromSpare);
       }
       game.drag = null;
     }
@@ -5685,8 +5845,10 @@
       game.settingsDrag = null;
     }
 
-    function placeAndNotify(game, index, row, col) {
-      var result = game.state.placePiece(index, row, col);
+    function placeAndNotify(game, index, row, col, fromSpare) {
+      var result = fromSpare
+        ? game.state.placeSpare(row, col)
+        : game.state.placePiece(index, row, col);
       if (!result.ok) return result;
 
       if (game.renderer) game.renderer.addPlacementEffect(result);
