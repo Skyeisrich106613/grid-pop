@@ -1248,6 +1248,8 @@
 
         this.tray[index] = null;
         this.spare = piece;
+        // 托盘已没有可用位置时立即补充；备用格不参与判断，也不阻止补充。
+        if (this.remainingPieces() === 0) this.refillTray();
         return {
           ok: true,
           piece: piece,
