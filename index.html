@@ -951,6 +951,24 @@
 
     var SCORE = CONSTANTS.SCORE;
 
+    // 开局预置使用的多联骨牌；包含长条、L、T、方形、S/Z、十字等。
+    var OPENING_SHAPES = [
+      [[1, 1]],
+      [[1, 1, 1]],
+      [[1, 1, 1, 1]],
+      [[1, 0], [1, 1]],
+      [[1, 1], [1, 0]],
+      [[1, 0], [1, 0], [1, 1]],
+      [[1, 1, 1], [0, 1, 0]],
+      [[1, 1], [1, 1]],
+      [[0, 1, 1], [1, 1, 0]],
+      [[1, 1, 0], [0, 1, 1]],
+      [[0, 1, 0], [1, 1, 1], [0, 1, 0]],
+      [[1, 1], [1, 1], [1, 0]],
+      [[1, 0, 1], [1, 1, 1]],
+      [[1, 1, 1, 1, 1]],
+    ];
+
     class GameState {
       /**
        * @param {Object} [options]
@@ -1000,62 +1018,87 @@
       }
 
       /**
-       * 开局预置：在棋盘上放 11–14 个方块，分成 2–4 个随机小簇。
-       * 规则：每行/列最多 6 格、不会预置出完整行/列、最终至少有一块托盘方块可放。
+       * 开局预置：用 5–6 个随机多联骨牌铺出 14–18 格。
+       * 形状包含长条、L、T、方形、S/Z、十字等，并随机旋转。
+       * 规则：每行/列最多 6 格、不会预置出完整行/列，最终至少两块托盘方块可放。
        * 只在 startNewGame 时调用，不参与后续放置/消除逻辑。
        */
       _seedOpeningBoard() {
         var size = this.board.size;
         var maxPerLine = Math.max(4, Math.floor(size * 0.6));
-        var target = 11 + Math.floor(this.rng() * 4);
-        var clusterCount = 3 + Math.floor(this.rng() * 2);
-        var rowCount = new Array(size).fill(0);
-        var colCount = new Array(size).fill(0);
-        var placed = 0;
-        var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        var target = 14 + Math.floor(this.rng() * 5);
+        var rowCount;
+        var colCount;
+        var placed;
+        var shapeCount;
 
-        for (var cluster = 0; cluster < clusterCount && placed < target; cluster++) {
-          var clusterSize = Math.min(target - placed, 4 + Math.floor(this.rng() * 2));
-          var start = this._randomEmptyCell(rowCount, colCount, maxPerLine);
-          if (!start) break;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          this.board.reset();
+          rowCount = new Array(size).fill(0);
+          colCount = new Array(size).fill(0);
+          placed = 0;
+          shapeCount = 0;
+          var usedShapes = {};
 
-          var colorId = Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
-          var cells = [start];
-          var keys = {};
-          keys[start.row + ':' + start.col] = true;
-          this.board.cells[start.row][start.col] = colorId;
-          rowCount[start.row] += 1;
-          colCount[start.col] += 1;
-          placed += 1;
-
-          for (var step = 1; step < clusterSize; step++) {
-            var frontier = [];
-            for (var i = 0; i < cells.length; i++) {
-              for (var d = 0; d < dirs.length; d++) {
-                var nr = cells[i].row + dirs[d][0];
-                var nc = cells[i].col + dirs[d][1];
-                var key = nr + ':' + nc;
-                if (nr < 0 || nc < 0 || nr >= size || nc >= size) continue;
-                if (keys[key] || this.board.cells[nr][nc] !== -1) continue;
-                if (rowCount[nr] >= maxPerLine || colCount[nc] >= maxPerLine) continue;
-                frontier.push({ row: nr, col: nc, key: key });
-              }
+          var wantShapes = 5 + Math.floor(this.rng() * 2);
+          for (var s = 0; s < wantShapes && placed < target; s++) {
+            var remaining = target - placed;
+            var options = OPENING_SHAPES.filter(function (shape) {
+              return this._shapeSize(shape) <= remaining;
+            }, this);
+            if (!options.length) break;
+            var fresh = options.filter(function (shape) {
+              return !usedShapes[OPENING_SHAPES.indexOf(shape)];
+            }, this);
+            var pool = fresh.length ? fresh : options;
+            var shape = pool[Math.min(pool.length - 1, Math.floor(this.rng() * pool.length))];
+            usedShapes[OPENING_SHAPES.indexOf(shape)] = true;
+            var matrix = this._rotateOpeningShape(shape, Math.floor(this.rng() * 4));
+            var cells = this._placeOpeningShape(matrix, rowCount, colCount, maxPerLine);
+            if (cells) {
+              placed += cells.length;
+              shapeCount += 1;
             }
-            if (!frontier.length) break;
-            var next = frontier[Math.floor(this.rng() * frontier.length)];
-            keys[next.key] = true;
-            this.board.cells[next.row][next.col] = colorId;
-            rowCount[next.row] += 1;
-            colCount[next.col] += 1;
-            cells.push({ row: next.row, col: next.col });
-            placed += 1;
           }
+
+          // 形状落位失败时用小块补齐，保持开局密度。
+          var fillGuard = 0;
+          while (placed < target && fillGuard < 24) {
+            fillGuard += 1;
+            var need = target - placed;
+            var small = OPENING_SHAPES.filter(function (item) {
+              return this._shapeSize(item) <= need;
+            }, this);
+            if (!small.length) break;
+            var pick = small[Math.min(small.length - 1, Math.floor(this.rng() * small.length))];
+            var rotated = this._rotateOpeningShape(pick, Math.floor(this.rng() * 4));
+            var filled = this._placeOpeningShape(rotated, rowCount, colCount, maxPerLine);
+            if (filled) {
+              placed += filled.length;
+              shapeCount += 1;
+            }
+          }
+
+          if (placed >= 12 && shapeCount >= 3) break;
+        }
+
+        // 极少数情况下形状全部落位失败，用少量单格补到最低密度。
+        var topUp = 0;
+        while (placed < 14 && topUp < 24) {
+          topUp += 1;
+          var cell = this._randomOpeningCell(rowCount, colCount, maxPerLine);
+          if (!cell) break;
+          this.board.cells[cell.row][cell.col] =
+            Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+          rowCount[cell.row] += 1;
+          colCount[cell.col] += 1;
+          placed += 1;
         }
 
         this.board._recount();
       }
 
-      _randomEmptyCell(rowCount, colCount, maxPerLine) {
+      _randomOpeningCell(rowCount, colCount, maxPerLine) {
         var size = this.board.size;
         var candidates = [];
         for (var r = 0; r < size; r++) {
@@ -1066,16 +1109,88 @@
           }
         }
         if (!candidates.length) return null;
-        return candidates[Math.floor(this.rng() * candidates.length)];
+        return candidates[Math.min(candidates.length - 1, Math.floor(this.rng() * candidates.length))];
+      }
+
+      _shapeSize(matrix) {
+        var total = 0;
+        for (var r = 0; r < matrix.length; r++) {
+          for (var c = 0; c < matrix[r].length; c++) {
+            if (matrix[r][c]) total += 1;
+          }
+        }
+        return total;
+      }
+
+      _rotateOpeningShape(matrix, turns) {
+        var result = matrix;
+        for (var n = 0; n < turns % 4; n++) {
+          var h = result.length;
+          var w = result[0].length;
+          var rotated = [];
+          for (var c = 0; c < w; c++) {
+            rotated.push(new Array(h).fill(0));
+            for (var r = 0; r < h; r++) {
+              rotated[c][h - 1 - r] = result[r][c];
+            }
+          }
+          result = rotated;
+        }
+        return result;
+      }
+
+      _placeOpeningShape(matrix, rowCount, colCount, maxPerLine) {
+        var size = this.board.size;
+        var h = matrix.length;
+        var w = matrix[0].length;
+        if (h > size || w > size) return null;
+
+        for (var attempt = 0; attempt < 32; attempt++) {
+          // 即使测试注入常量 rng，也通过 attempt 偏移尝试不同落点。
+          var rowsAvailable = size - h + 1;
+          var colsAvailable = size - w + 1;
+          var row = (Math.floor(this.rng() * rowsAvailable) + attempt * 2) % rowsAvailable;
+          var col = (Math.floor(this.rng() * colsAvailable) + attempt * 3) % colsAvailable;
+          var cells = [];
+          var ok = true;
+
+          for (var r = 0; r < h && ok; r++) {
+            for (var c = 0; c < w; c++) {
+              if (!matrix[r][c]) continue;
+              var rr = row + r;
+              var cc = col + c;
+              if (this.board.cells[rr][cc] !== -1) { ok = false; break; }
+              if (rowCount[rr] >= maxPerLine || colCount[cc] >= maxPerLine) { ok = false; break; }
+              cells.push({ row: rr, col: cc });
+            }
+          }
+          if (!ok || !cells.length) continue;
+
+          var colorId = Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+          for (var i = 0; i < cells.length; i++) {
+            this.board.cells[cells[i].row][cells[i].col] = colorId;
+            rowCount[cells[i].row] += 1;
+            colCount[cells[i].col] += 1;
+          }
+          return cells;
+        }
+        return null;
       }
 
       /**
-       * 极少数随机局面可能让当前托盘三块都放不下。逐步移除预置格，
-       * 直到至少有一块能放；最坏情况清空开局，保证不会一开局就死局。
+       * 极少数随机局面可能让托盘三块都放不下。逐步移除预置格，
+       * 直到至少两块能放；最坏情况清空开局，保证不会一开局就死局。
        */
       _ensureOpeningPlayable() {
         var guard = 0;
-        while (!this.hasMove() && guard < 24) {
+        var needed = Math.min(2, this.tray.filter(Boolean).length);
+        while (guard < 30) {
+          var fit = 0;
+          for (var i = 0; i < this.tray.length; i++) {
+            if (this.tray[i] && this.board.hasValidPlacement(this.tray[i])) fit += 1;
+          }
+          if (fit >= needed) return;
+
           var occupied = [];
           for (var r = 0; r < this.board.size; r++) {
             for (var c = 0; c < this.board.size; c++) {
