@@ -2709,6 +2709,8 @@
         if (!piece) return;
         var pieceBounds = this.getTrayPieceBounds(tutorial.pieceIndex, piece);
         if (!pieceBounds) return;
+        var board = this.layout.board;
+        var tray = this.layout.tray;
         var card = this._getTutorialCard();
 
         var targetCells = [];
@@ -2733,13 +2735,13 @@
           y: minY - 8,
           w: maxX - minX + 16,
           h: maxY - minY + 16,
-        });
+        }, board);
         var sourceHole = this._tutorialSafeRect({
           x: pieceBounds.x - 9,
           y: pieceBounds.y - 9,
           w: pieceBounds.w + 18,
           h: pieceBounds.h + 18,
-        });
+        }, tray);
         var ctx = this.ctx;
         var pulse = 0.65 + Math.sin(this.time * 4.2) * 0.2;
 
@@ -2777,7 +2779,7 @@
             y: rowFirst.y - 3,
             w: rowW + 6,
             h: rowFirst.h + 6,
-          });
+          }, board);
           this._roundRect(rowBounds.x, rowBounds.y, rowBounds.w, rowBounds.h, 7);
           ctx.strokeStyle = 'rgba(255,214,110,' + (0.48 + pulse * 0.25) + ')';
           ctx.lineWidth = 2;
@@ -2812,8 +2814,11 @@
         var safeT = this.safe.top + 10;
         var safeR = this.width - this.safe.right - 10;
         var safeB = this.height - this.safe.bottom - 10;
-        tx = clamp(tx, safeL + 14, safeR - 14);
-        ty = clamp(ty, safeT + 14, safeB - 14);
+        var handR = clamp(board.cell * 0.32, 7, 12);
+        var handRingR = handR + clamp(board.cell * 0.08, 3, 5);
+        var targetR = clamp(board.cell * 0.20, 6, 10);
+        tx = clamp(tx, safeL + targetR + 2, safeR - targetR - 2);
+        ty = clamp(ty, safeT + targetR + 2, safeB - targetR - 2);
         var cpX = (sx + tx) / 2;
         var cpY = Math.min(sy, ty) - clamp(Math.abs(sy - ty) * 0.22, 44, 130);
         cpY = Math.max(safeT + 12, cpY);
@@ -2831,26 +2836,26 @@
         var inv = 1 - progress;
         var hx = inv * inv * sx + 2 * inv * progress * cpX + progress * progress * tx;
         var hy = inv * inv * sy + 2 * inv * progress * cpY + progress * progress * ty;
-        hx = clamp(hx, safeL + 26, safeR - 26);
-        hy = clamp(hy, safeT + 26, safeB - 26);
+        hx = clamp(hx, safeL + handRingR + 2, safeR - handRingR - 2);
+        hy = clamp(hy, safeT + handRingR + 2, safeB - handRingR - 2);
 
         ctx.beginPath();
-        ctx.arc(hx, hy, 13 + pulse * 3, 0, Math.PI * 2);
+        ctx.arc(hx, hy, handR, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(hx, hy, 19 + pulse * 4, 0, Math.PI * 2);
+        ctx.arc(hx, hy, handRingR, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255,201,60,0.7)';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+        ctx.arc(hx, hy, Math.max(3, handR * 0.34), 0, Math.PI * 2);
         ctx.fillStyle = '#FF9F43';
         ctx.fill();
 
         // 目标位置的小落点环
         ctx.beginPath();
-        ctx.arc(tx, ty, 8 + pulse * 4, 0, Math.PI * 2);
+        ctx.arc(tx, ty, targetR, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255,229,145,0.8)';
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -2859,12 +2864,18 @@
         this._drawTutorialCard(tutorial, card);
       }
 
-      _tutorialSafeRect(rect) {
+      _tutorialSafeRect(rect, bounds) {
         var pad = 8;
         var left = this.safe.left + pad;
         var top = this.safe.top + pad;
         var right = this.width - this.safe.right - pad;
         var bottom = this.height - this.safe.bottom - pad;
+        if (bounds) {
+          left = Math.max(left, bounds.x + 2);
+          top = Math.max(top, bounds.y + 2);
+          right = Math.min(right, bounds.x + bounds.w - 2);
+          bottom = Math.min(bottom, bounds.y + bounds.h - 2);
+        }
         var w = Math.max(1, Math.min(rect.w, right - left));
         var h = Math.max(1, Math.min(rect.h, bottom - top));
         return {
