@@ -951,9 +951,8 @@
 
     var SCORE = CONSTANTS.SCORE;
 
-    // 开局预置使用的多联骨牌；包含长条、L、T、方形、S/Z、十字等。
+    // 开局预置使用的 3–4 格组合；包含横/竖条、L、T、方形、S/Z 等。
     var OPENING_SHAPES = [
-      [[1, 1]],
       [[1, 1, 1]],
       [[1, 1, 1, 1]],
       [[1, 0], [1, 1]],
@@ -963,10 +962,6 @@
       [[1, 1], [1, 1]],
       [[0, 1, 1], [1, 1, 0]],
       [[1, 1, 0], [0, 1, 1]],
-      [[0, 1, 0], [1, 1, 1], [0, 1, 0]],
-      [[1, 1], [1, 1], [1, 0]],
-      [[1, 0, 1], [1, 1, 1]],
-      [[1, 1, 1, 1, 1]],
     ];
 
     class GameState {
@@ -1024,15 +1019,15 @@
       }
 
       /**
-       * 开局预置：用 5–6 个随机多联骨牌铺出 14–18 格。
-       * 形状包含长条、L、T、方形、S/Z、十字等，并随机旋转。
+       * 开局预置：用 6–7 个 3–4 格组合铺出 18–22 格。
+       * 形状包含横/竖条、L、T、方形、S/Z 等，并随机旋转。
        * 规则：每行/列最多 6 格、不会预置出完整行/列，最终至少两块托盘方块可放。
        * 只在 startNewGame 时调用，不参与后续放置/消除逻辑。
        */
       _seedOpeningBoard() {
         var size = this.board.size;
         var maxPerLine = Math.max(4, Math.floor(size * 0.6));
-        var target = 14 + Math.floor(this.rng() * 5);
+        var target = 18 + Math.floor(this.rng() * 5);
         var rowCount;
         var colCount;
         var placed;
@@ -1046,7 +1041,7 @@
           shapeCount = 0;
           var usedShapes = {};
 
-          var wantShapes = 5 + Math.floor(this.rng() * 2);
+          var wantShapes = 6 + Math.floor(this.rng() * 2);
           for (var s = 0; s < wantShapes && placed < target; s++) {
             var remaining = target - placed;
             var options = OPENING_SHAPES.filter(function (shape) {
@@ -1085,12 +1080,12 @@
             }
           }
 
-          if (placed >= 12 && shapeCount >= 3) break;
+          if (placed >= 18 && shapeCount >= 4) break;
         }
 
         // 极少数情况下形状全部落位失败，用少量单格补到最低密度。
         var topUp = 0;
-        while (placed < 14 && topUp < 24) {
+        while (placed < 18 && topUp < 32) {
           topUp += 1;
           var cell = this._randomOpeningCell(rowCount, colCount, maxPerLine);
           if (!cell) break;
