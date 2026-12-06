@@ -1538,6 +1538,9 @@
         this._backgroundCache = null;
         this._blockSprites = {};
         this._boardGridCache = null;
+        this.socialEnabled = false;
+        this.pureChinese = false;
+        this._socialLayout = null;
         this._spriteSupported =
           typeof document !== 'undefined' &&
           typeof document.createElement === 'function' &&
@@ -1623,6 +1626,21 @@
           w: buttonW,
           h: buttonH,
         };
+
+        if (this.socialEnabled) {
+          var margin = clamp(w * 0.045, 12, 28);
+          var chipH = clamp(h * 0.042, 28, 36);
+          var chipY = this.safe.top + 8;
+          var profileW = Math.min(156, w * 0.44);
+          var rankW = Math.min(108, w * 0.30);
+          layout.homeProfile = { x: margin, y: chipY, w: profileW, h: chipH };
+          layout.homeRank = {
+            x: margin + profileW + 8,
+            y: chipY,
+            w: rankW,
+            h: chipH,
+          };
+        }
       }
 
       _portraitLayout() {
@@ -1962,11 +1980,16 @@
         this._drawBackground();
 
         if (view.screen === 'home') {
-          this._drawHome(state, audio, view.pressedButton);
+          this._drawHome(state, audio, view.pressedButton, view.profile);
+          if (view.socialPanel) {
+            this._drawSocialPanel(view);
+          }
           ctx.restore();
-          this._drawSettingsButton(!!view.settingsOpen, view.pressedButton === 'settings');
-          if (view.settingsOpen) {
-            this._drawSettingsPanel(view.settings, audio, view.pressedButton);
+          if (!view.socialPanel) {
+            this._drawSettingsButton(!!view.settingsOpen, view.pressedButton === 'settings');
+            if (view.settingsOpen) {
+              this._drawSettingsPanel(view.settings, audio, view.pressedButton);
+            }
           }
           return;
         }
@@ -2077,7 +2100,7 @@
         ctx.fillRect(0, 0, this.width, this.height);
       }
 
-      _drawHome(state, audio, pressedButton) {
+      _drawHome(state, audio, pressedButton, profile) {
         var ctx = this.ctx;
         var w = this.width;
         var h = this.height;
@@ -2131,7 +2154,11 @@
         ctx.textBaseline = 'middle';
         ctx.font = font(700, clamp(titleSize * 0.24, 10, 15));
         ctx.fillStyle = 'rgba(213,225,255,0.52)';
-        ctx.fillText('GRID POP · 10 × 10', w / 2, titleY + titleSize * 0.68);
+        ctx.fillText(
+          this.pureChinese ? '10 × 10 · 方块消除' : 'GRID POP · 10 × 10',
+          w / 2,
+          titleY + titleSize * 0.68
+        );
 
         // 关卡徽章
         var badgeW = clamp(w * 0.44, 174, 248);
@@ -2166,6 +2193,291 @@
           w / 2,
           button.y + button.h + (portrait ? 28 : 20)
         );
+
+        if (this.socialEnabled) this._drawHomeSocialChips(profile, pressedButton);
+      }
+
+      _drawHomeSocialChips(profile, pressedButton) {
+        if (!this.socialEnabled) return;
+        var ctx = this.ctx;
+        var p = this.layout.homeProfile;
+        var r = this.layout.homeRank;
+        if (!p || !r) return;
+        var data = profile || { name: '方块玩家', avatarUrl: '', authorized: false };
+
+        function pill(rect, pressed) {
+          ctx.save();
+          this._roundRect(rect.x, rect.y + (pressed ? 2 : 0), rect.w, rect.h, rect.h / 2);
+          ctx.fillStyle = pressed ? 'rgba(255,255,255,0.11)' : 'rgba(10,17,29,0.72)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+        }
+        pill.call(this, p, pressedButton === 'profile');
+
+        var avatarSize = p.h - 8;
+        var ax = p.x + 5;
+        var ay = p.y + 4;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ax + avatarSize / 2, ay + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,201,60,0.24)';
+        ctx.fill();
+        ctx.clip();
+        if (data.avatarImage) {
+          ctx.drawImage(data.avatarImage, ax, ay, avatarSize, avatarSize);
+        } else {
+          ctx.fillStyle = '#FFD66E';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = font(800, avatarSize * 0.52);
+          ctx.fillText((data.name || '玩').slice(0, 1), ax + avatarSize / 2, ay + avatarSize / 2 + 1);
+        }
+        ctx.restore();
+
+        var name = data.name || '方块玩家';
+        if (name.length > 7) name = name.slice(0, 7) + '…';
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(700, Math.min(12, p.h * 0.34));
+        ctx.fillStyle = '#F2F6FF';
+        ctx.fillText(name, ax + avatarSize + 7, p.y + p.h / 2);
+        ctx.restore();
+
+        pill.call(this, r, pressedButton === 'rank');
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(700, Math.min(11, r.h * 0.33));
+        ctx.fillStyle = '#FFD66E';
+        ctx.fillText('好友排行', r.x + r.w / 2, r.y + r.h / 2 + 0.5);
+        ctx.restore();
+      }
+
+      _drawSocialPanel(view) {
+        var ctx = this.ctx;
+        var w = this.width;
+        var h = this.height;
+        var cardW = Math.min(w - 32, 360);
+        var cardH = Math.min(h - 96, 520);
+        var cardX = (w - cardW) / 2;
+        var cardY = (h - cardH) / 2;
+        var headerH = clamp(cardH * 0.13, 46, 60);
+        var close = { x: cardX + cardW - 42, y: cardY + 9, w: 32, h: 32 };
+        var tabY = cardY + headerH;
+        var tabH = 34;
+        var tabW = cardW / 2;
+        var tabProfile = { x: cardX, y: tabY, w: tabW, h: tabH };
+        var tabRank = { x: cardX + tabW, y: tabY, w: tabW, h: tabH };
+        var content = {
+          x: cardX + 18,
+          y: tabY + tabH + 14,
+          w: cardW - 36,
+          h: cardH - headerH - tabH - 28,
+        };
+        var auth = { x: content.x, y: content.y + 88, w: content.w, h: 42 };
+        var edit = { x: content.x, y: content.y + 138, w: content.w, h: 38 };
+        var privacy = { x: content.x, y: content.y + 186, w: content.w, h: 28 };
+        this._socialLayout = {
+          close: close,
+          tabProfile: tabProfile,
+          tabRank: tabRank,
+          auth: auth,
+          edit: edit,
+          privacy: privacy,
+          content: content,
+        };
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(3,7,13,0.70)';
+        ctx.fillRect(0, 0, w, h);
+        this._roundRect(cardX, cardY, cardW, cardH, 22);
+        var bg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+        bg.addColorStop(0, '#172742');
+        bg.addColorStop(1, '#0B1628');
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,214,110,0.28)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#F6F8FF';
+        ctx.font = font(800, 17);
+        ctx.fillText(view.socialPanel === 'rank' ? '好友排行' : '我的资料', cardX + 20, cardY + headerH / 2);
+
+        this._roundRect(close.x, close.y, close.w, close.h, 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(225,237,255,0.8)';
+        ctx.font = font(600, 18);
+        ctx.fillText('×', close.x + close.w / 2, close.y + close.h / 2 - 1);
+
+        this._drawSocialTab(tabProfile, '我的', view.socialPanel !== 'rank');
+        this._drawSocialTab(tabRank, '好友榜', view.socialPanel === 'rank');
+
+        if (view.socialPanel === 'rank') {
+          this._drawSocialRank(content, view.leaderboardCanvas);
+        } else {
+          this._drawSocialProfile(view.profile || {}, auth, edit, privacy);
+        }
+
+        ctx.restore();
+      }
+
+      _drawSocialTab(rect, label, active) {
+        var ctx = this.ctx;
+        this._roundRect(rect.x, rect.y, rect.w, rect.h, 0);
+        ctx.fillStyle = active ? 'rgba(255,201,60,0.10)' : 'rgba(255,255,255,0.025)';
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(700, 12);
+        ctx.fillStyle = active ? '#FFD66E' : 'rgba(225,237,255,0.52)';
+        ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
+        if (active) {
+          this._roundRect(rect.x + rect.w * 0.28, rect.y + rect.h - 2, rect.w * 0.44, 2, 1);
+          ctx.fillStyle = '#FFC93C';
+          ctx.fill();
+        }
+      }
+
+      _drawSocialProfile(profile, auth, edit, privacy) {
+        var ctx = this.ctx;
+        var content = this._socialLayout.content;
+        var avatarSize = 64;
+        var ax = content.x;
+        var ay = content.y;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ax + avatarSize / 2, ay + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,201,60,0.20)';
+        ctx.fill();
+        ctx.clip();
+        if (profile.avatarImage) {
+          ctx.drawImage(profile.avatarImage, ax, ay, avatarSize, avatarSize);
+        } else {
+          ctx.fillStyle = '#FFD66E';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = font(900, 28);
+          ctx.fillText((profile.name || '玩').slice(0, 1), ax + avatarSize / 2, ay + avatarSize / 2 + 1);
+        }
+        ctx.restore();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#F6F8FF';
+        ctx.font = font(800, 18);
+        ctx.fillText(profile.name || '方块玩家', ax + avatarSize + 16, ay + 22);
+        ctx.font = font(500, 10);
+        ctx.fillStyle = 'rgba(225,237,255,0.52)';
+        ctx.fillText(
+          profile.authorized ? '已授权微信头像昵称' : '未授权，仍可用自定义昵称',
+          ax + avatarSize + 16,
+          ay + 44
+        );
+
+        this._drawSocialButton(auth, profile.authorized ? '更新头像昵称' : '授权头像昵称', false);
+        this._drawSocialButton(edit, '修改昵称', true);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(500, 10);
+        ctx.fillStyle = 'rgba(225,237,255,0.48)';
+        ctx.fillText('不授权也能玩；昵称仅用于好友排行榜', content.x + content.w / 2, privacy.y - 12);
+        ctx.fillStyle = 'rgba(255,214,110,0.78)';
+        ctx.font = font(600, 10);
+        ctx.fillText('查看《用户隐私保护指引》', content.x + content.w / 2, privacy.y + privacy.h / 2);
+      }
+
+      _drawSocialButton(rect, label, secondary) {
+        var ctx = this.ctx;
+        this._roundRect(rect.x, rect.y, rect.w, rect.h, rect.h / 2);
+        if (secondary) {
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.stroke();
+        } else {
+          var g = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h);
+          g.addColorStop(0, '#FFD45E');
+          g.addColorStop(1, '#FFA52E');
+          ctx.fillStyle = g;
+          ctx.fill();
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(700, 12);
+        ctx.fillStyle = secondary ? 'rgba(235,243,255,0.86)' : '#3A2200';
+        ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
+      }
+
+      _drawSocialRank(content, canvas) {
+        var ctx = this.ctx;
+        this._roundRect(content.x, content.y, content.w, content.h, 14);
+        ctx.fillStyle = 'rgba(3,8,16,0.32)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.stroke();
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+          var ratio = Math.min(content.w / (canvas.width / this.dpr), content.h / (canvas.height / this.dpr));
+          var dw = (canvas.width / this.dpr) * ratio;
+          var dh = (canvas.height / this.dpr) * ratio;
+          ctx.drawImage(
+            canvas,
+            content.x + (content.w - dw) / 2,
+            content.y + (content.h - dh) / 2,
+            dw,
+            dh
+          );
+        } else {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = font(500, 11);
+          ctx.fillStyle = 'rgba(225,237,255,0.55)';
+          ctx.fillText('正在读取好友成绩…', content.x + content.w / 2, content.y + content.h / 2);
+        }
+      }
+
+      hitHomeProfile(x, y) {
+        var r = this.layout && this.layout.homeProfile;
+        return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      }
+
+      hitHomeRank(x, y) {
+        var r = this.layout && this.layout.homeRank;
+        return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      }
+
+      hitSocialClose(x, y) {
+        var r = this._socialLayout && this._socialLayout.close;
+        return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      }
+
+      hitSocialTab(x, y) {
+        var l = this._socialLayout;
+        if (!l) return null;
+        if (x >= l.tabProfile.x && x <= l.tabProfile.x + l.tabProfile.w &&
+            y >= l.tabProfile.y && y <= l.tabProfile.y + l.tabProfile.h) return 'profile';
+        if (x >= l.tabRank.x && x <= l.tabRank.x + l.tabRank.w &&
+            y >= l.tabRank.y && y <= l.tabRank.y + l.tabRank.h) return 'rank';
+        return null;
+      }
+
+      hitSocialAction(x, y) {
+        var l = this._socialLayout;
+        if (!l) return null;
+        if (x >= l.auth.x && x <= l.auth.x + l.auth.w && y >= l.auth.y && y <= l.auth.y + l.auth.h) return 'auth';
+        if (x >= l.edit.x && x <= l.edit.x + l.edit.w && y >= l.edit.y && y <= l.edit.y + l.edit.h) return 'edit';
+        if (x >= l.privacy.x && x <= l.privacy.x + l.privacy.w && y >= l.privacy.y && y <= l.privacy.y + l.privacy.h) return 'privacy';
+        return null;
       }
 
       _drawHeader(state) {
@@ -2199,7 +2511,7 @@
         var subSize = clamp(header.h * 0.115, 9, 12);
         ctx.font = font(700, subSize);
         ctx.fillStyle = 'rgba(213,225,255,0.52)';
-        ctx.fillText('GRID POP · 1010', header.x, header.y + header.h * 0.75);
+        ctx.fillText(this.pureChinese ? '10 × 10 · 方块消除' : 'GRID POP · 1010', header.x, header.y + header.h * 0.75);
 
         // 分值卡片
         ctx.save();
@@ -2962,14 +3274,23 @@
 
       _drawTutorial(tutorial, state) {
         if (!tutorial || !tutorial.active) return;
-        if (tutorial.step === 3) {
+        if (tutorial.kind === 'info') {
           this._drawTutorialInfo(tutorial);
           return;
         }
-        var piece = state.tray[tutorial.pieceIndex];
-        if (!piece) return;
-        var pieceBounds = this.getTrayPieceBounds(tutorial.pieceIndex, piece);
-        if (!pieceBounds) return;
+        var piece;
+        var sourceBounds;
+        var sourceIsSpare = tutorial.kind === 'retrieve';
+        if (sourceIsSpare) {
+          piece = state.spare;
+          sourceBounds = piece
+            ? this.getTrayPieceBounds(this.layout.traySlots.length - 1, piece)
+            : null;
+        } else {
+          piece = state.tray[tutorial.pieceIndex];
+          sourceBounds = piece ? this.getTrayPieceBounds(tutorial.pieceIndex, piece) : null;
+        }
+        if (!piece || !sourceBounds) return;
         var board = this.layout.board;
         var tray = this.layout.tray;
         var card = this._getTutorialCard();
@@ -2979,29 +3300,42 @@
         var minY = Infinity;
         var maxX = -Infinity;
         var maxY = -Infinity;
-        for (var i = 0; i < piece.cells.length; i++) {
-          var row = tutorial.row + piece.cells[i].row;
-          var col = tutorial.col + piece.cells[i].col;
-          var cell = this._cellRect(row, col);
-          targetCells.push({ row: row, col: col, rect: cell });
-          minX = Math.min(minX, cell.x);
-          minY = Math.min(minY, cell.y);
-          maxX = Math.max(maxX, cell.x + cell.w);
-          maxY = Math.max(maxY, cell.y + cell.h);
+        if (tutorial.kind !== 'stash') {
+          for (var i = 0; i < piece.cells.length; i++) {
+            var row = tutorial.row + piece.cells[i].row;
+            var col = tutorial.col + piece.cells[i].col;
+            var cell = this._cellRect(row, col);
+            targetCells.push({ row: row, col: col, rect: cell });
+            minX = Math.min(minX, cell.x);
+            minY = Math.min(minY, cell.y);
+            maxX = Math.max(maxX, cell.x + cell.w);
+            maxY = Math.max(maxY, cell.y + cell.h);
+          }
         }
-        if (!targetCells.length) return;
 
-        var targetBounds = this._tutorialSafeRect({
-          x: minX - 3,
-          y: minY - 3,
-          w: maxX - minX + 6,
-          h: maxY - minY + 6,
-        }, board);
+        var targetBounds;
+        if (tutorial.kind === 'stash') {
+          var spareSlot = this.layout.spareSlot;
+          targetBounds = this._tutorialSafeRect({
+            x: spareSlot.x - 3,
+            y: spareSlot.y - 3,
+            w: spareSlot.w + 6,
+            h: spareSlot.h + 6,
+          }, tray);
+        } else {
+          if (!targetCells.length) return;
+          targetBounds = this._tutorialSafeRect({
+            x: minX - 3,
+            y: minY - 3,
+            w: maxX - minX + 6,
+            h: maxY - minY + 6,
+          }, board);
+        }
         var sourceHole = this._tutorialSafeRect({
-          x: pieceBounds.x - 4,
-          y: pieceBounds.y - 4,
-          w: pieceBounds.w + 8,
-          h: pieceBounds.h + 8,
+          x: sourceBounds.x - 4,
+          y: sourceBounds.y - 4,
+          w: sourceBounds.w + 8,
+          h: sourceBounds.h + 8,
         }, tray);
         var ctx = this.ctx;
         var pulse = 0.65 + Math.sin(this.time * 4.2) * 0.2;
@@ -3060,6 +3394,18 @@
           ctx.stroke();
         }
 
+        // 第 3 步：备用格本身作为目标
+        if (tutorial.kind === 'stash') {
+          this._roundRect(targetBounds.x, targetBounds.y, targetBounds.w, targetBounds.h, 10);
+          ctx.fillStyle = 'rgba(255,201,60,' + (0.14 + pulse * 0.08) + ')';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,229,145,' + (0.65 + pulse * 0.25) + ')';
+          ctx.lineWidth = 2;
+          if (ctx.setLineDash) ctx.setLineDash([6, 5]);
+          ctx.stroke();
+          if (ctx.setLineDash) ctx.setLineDash([]);
+        }
+
         // 方块托盘的脉冲描边
         this._roundRect(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 10);
         ctx.strokeStyle = 'rgba(255,201,60,' + (0.45 + pulse * 0.35) + ')';
@@ -3067,8 +3413,8 @@
         ctx.stroke();
 
         // 手势轨迹
-        var sx = pieceBounds.x + pieceBounds.w / 2;
-        var sy = pieceBounds.y + pieceBounds.h / 2;
+        var sx = sourceBounds.x + sourceBounds.w / 2;
+        var sy = sourceBounds.y + sourceBounds.h / 2;
         var tx = targetBounds.x + targetBounds.w / 2;
         var ty = targetBounds.y + targetBounds.h / 2;
         var safeL = this.safe.left + 10;
@@ -3169,7 +3515,7 @@
       }
 
       _getTutorialSkipRect(tutorial) {
-        var card = tutorial && tutorial.step === 3 ? this._getTutorialInfoCard() : this._getTutorialCard();
+        var card = tutorial && tutorial.kind === 'info' ? this._getTutorialInfoCard() : this._getTutorialCard();
         return { x: card.x + card.w - 58, y: card.y + 8, w: 48, h: 24 };
       }
 
@@ -3191,7 +3537,7 @@
       }
 
       hitTutorialNext(tutorial, x, y) {
-        if (!tutorial || !tutorial.active || tutorial.step !== 3) return false;
+        if (!tutorial || !tutorial.active || tutorial.kind !== 'info') return false;
         var rect = this._getTutorialNextRect();
         return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
       }
@@ -5421,11 +5767,22 @@
           tutorial: null,
           shouldTutorial: !isStoredTrue(storedTutorial),
           pressedButton: null,
+          socialEnabled: platform.name === 'wechat' && typeof platform.requestUserProfile === 'function',
+          profile: platform.getSocialProfile
+            ? platform.getSocialProfile()
+            : { name: '方块玩家', avatarUrl: '', authorized: false },
+          socialPanel: null,
+          leaderboardCanvas: null,
+          socialBusy: false,
+          _privacyPassed: false,
           layoutReady: false,
           firstFrameDrawn: false,
           viewportRetryTimer: null,
         };
         instance = game;
+        renderer.socialEnabled = game.socialEnabled;
+        renderer.pureChinese = platform.name === 'wechat';
+        loadProfileAvatar(game);
 
         var input = new InputHandler(platform, {
           onStart: function (point) {
@@ -5499,6 +5856,9 @@
               settingsOpen: game.settingsOpen,
               settings: game.settings,
               settingsDrag: game.settingsDrag,
+              socialPanel: game.socialPanel,
+              profile: game.profile,
+              leaderboardCanvas: game.leaderboardCanvas,
             }
           );
           if (!game.firstFrameDrawn && renderer.layout) {
@@ -5666,6 +6026,118 @@
       game.pressedButton = null;
     }
 
+    function loadProfileAvatar(game) {
+      if (!game || !game.profile || !game.profile.avatarUrl || !game.platform.loadImage) return;
+      var url = game.profile.avatarUrl;
+      game.platform.loadImage(url, function (image) {
+        if (image && game.profile && game.profile.avatarUrl === url) {
+          game.profile.avatarImage = image;
+        }
+      });
+    }
+
+    function openSocialPanel(game, panel) {
+      if (!game.socialEnabled) return;
+      if (panel === 'rank' && game.platform.ensurePrivacy && !game._privacyPassed && !game.socialBusy) {
+        game.socialBusy = true;
+        game.platform.ensurePrivacy(function (ok) {
+          game.socialBusy = false;
+          if (!ok) {
+            showSocialToast(game, '需要同意隐私指引后才能查看好友排行');
+            return;
+          }
+          game._privacyPassed = true;
+          openSocialPanel(game, 'rank');
+        });
+        return;
+      }
+      game.socialPanel = panel;
+      game.pressedButton = null;
+      game.drag = null;
+      if (panel === 'rank') {
+        game.leaderboardCanvas = game.platform.openFriendLeaderboard
+          ? game.platform.openFriendLeaderboard(320, 420, game.renderer.dpr)
+          : null;
+      }
+    }
+
+    function closeSocialPanel(game) {
+      if (game.leaderboardCanvas && game.platform.closeFriendLeaderboard) {
+        game.platform.closeFriendLeaderboard();
+      }
+      game.socialPanel = null;
+      game.leaderboardCanvas = null;
+    }
+
+    function showSocialToast(game, text) {
+      if (game.platform.toast) game.platform.toast(text);
+    }
+
+    function authorizeSocialProfile(game) {
+      if (!game.socialEnabled || game.socialBusy || !game.platform.requestUserProfile) return;
+      game.socialBusy = true;
+      showSocialToast(game, '请在微信授权弹窗中确认');
+      game.platform.requestUserProfile(function (profile) {
+        game.socialBusy = false;
+        if (!profile) {
+          showSocialToast(game, '未授权，仍可用自定义昵称');
+          return;
+        }
+        if (game.platform.saveSocialProfile) {
+          profile = game.platform.saveSocialProfile(profile);
+        }
+        game.profile = {
+          name: profile.name || '方块玩家',
+          avatarUrl: profile.avatarUrl || '',
+          authorized: true,
+        };
+        loadProfileAvatar(game);
+        submitSocialScore(game);
+      });
+    }
+
+    function editSocialName(game) {
+      if (!game.socialEnabled || !game.platform.editNickname) return;
+      game.platform.editNickname(game.profile && game.profile.name, function (name) {
+        if (!name) return;
+        var avatarImage = game.profile && game.profile.avatarImage;
+        game.profile.name = name;
+        if (game.platform.saveSocialProfile) {
+          game.profile = game.platform.saveSocialProfile(game.profile);
+        }
+        game.profile.avatarImage = avatarImage;
+        showSocialToast(game, '昵称已保存');
+        submitSocialScore(game);
+      });
+    }
+
+    function handleSocialPointerStart(game, point) {
+      if (!game.socialPanel) return;
+      if (game.renderer.hitSocialClose(point.x, point.y)) {
+        closeSocialPanel(game);
+        return;
+      }
+      var tab = game.renderer.hitSocialTab(point.x, point.y);
+      if (tab && tab !== game.socialPanel) {
+        openSocialPanel(game, tab);
+        return;
+      }
+      if (game.socialPanel !== 'profile') return;
+      var action = game.renderer.hitSocialAction(point.x, point.y);
+      if (action === 'auth') authorizeSocialProfile(game);
+      else if (action === 'edit') editSocialName(game);
+      else if (action === 'privacy' && game.platform.openPrivacyContract) {
+        game.platform.openPrivacyContract();
+      }
+    }
+
+    function submitSocialScore(game) {
+      if (!game.socialEnabled || !game.platform.submitScore) return;
+      var score = game.state.bestScore || game.state.score || 0;
+      var name = game.profile && game.profile.name;
+      if (score > 0) game.platform.submitScore(score, name);
+    }
+
     function handlePointerStart(game, point) {
       if (!game.renderer.layout) return;
 
@@ -5677,19 +6149,24 @@
         return;
       }
 
+      if (game.socialPanel) {
+        handleSocialPointerStart(game, point);
+        return;
+      }
+
       if (game.tutorial && game.tutorial.active) {
         if (game.renderer.hitTutorialSkip(game.tutorial, point.x, point.y)) {
           finishTutorial(game, true);
           return;
         }
         if (
-          game.tutorial.step === 3 &&
+          game.tutorial.kind === 'info' &&
           game.renderer.hitTutorialNext(game.tutorial, point.x, point.y)
         ) {
           finishTutorial(game, true);
           return;
         }
-        if (game.tutorial.step === 3) return;
+        if (game.tutorial.kind === 'info') return;
       }
 
       if (game.renderer.hitSettings(point.x, point.y)) {
@@ -5698,6 +6175,14 @@
       }
 
       if (game.screen === 'home') {
+        if (game.socialEnabled && game.renderer.hitHomeProfile(point.x, point.y)) {
+          game.pressedButton = 'profile';
+          return;
+        }
+        if (game.socialEnabled && game.renderer.hitHomeRank(point.x, point.y)) {
+          game.pressedButton = 'rank';
+          return;
+        }
         // 主页任意位置轻触都能开始，按钮仍是主要视觉入口。
         game.pressedButton = 'start';
         return;
@@ -5790,9 +6275,18 @@
         handleSettingsPointerEnd(game, point);
         return;
       }
+      if (game.socialPanel) return;
       if (game.pressedButton) {
         var button = game.pressedButton;
         game.pressedButton = null;
+        if (button === 'profile' && game.screen === 'home') {
+          openSocialPanel(game, 'profile');
+          return;
+        }
+        if (button === 'rank' && game.screen === 'home') {
+          openSocialPanel(game, 'rank');
+          return;
+        }
         if (
           button === 'start' &&
           game.screen === 'home'
@@ -5820,7 +6314,12 @@
       // 把托盘方块拖到备用格：只暂存，不进入放置/计分流程。
       if (!drag.fromSpare && game.renderer.hitSpareSlot(point.x, point.y)) {
         var stashed = game.state.stashPiece(drag.index);
-        if (stashed.ok) safePlaySound(game.audio, 'button');
+        if (stashed.ok) {
+          safePlaySound(game.audio, 'button');
+          if (game.tutorial && game.tutorial.active && game.tutorial.kind === 'stash') {
+            advanceTutorial(game);
+          }
+        }
         game.drag = null;
         return;
       }
@@ -5832,7 +6331,6 @@
       var preview = drag.preview;
       if (preview && preview.canPlace) {
         if (
-          !drag.fromSpare &&
           game.tutorial &&
           game.tutorial.active &&
           (preview.row !== game.tutorial.row || preview.col !== game.tutorial.col)
@@ -5879,6 +6377,7 @@
       if (game.state.bestScore > game.savedBest) {
         game.savedBest = game.state.bestScore;
         game.platform.setStorage(STORAGE_KEYS.BEST_SCORE, game.savedBest);
+        submitSocialScore(game);
       }
 
       if (result.clearedLines > 0) {
@@ -5899,6 +6398,7 @@
         clearTimeout(game.gameoverSoundTimer);
         game.gameoverSoundTimer = null;
       }
+      if (game.socialPanel) closeSocialPanel(game);
       game.screen = 'playing';
       game.tutorial = null;
       game.pressedButton = null;
@@ -5916,6 +6416,7 @@
         clearTimeout(game.gameoverSoundTimer);
         game.gameoverSoundTimer = null;
       }
+      if (game.socialPanel) closeSocialPanel(game);
       game.screen = 'playing';
       game.tutorial = null;
       game.pressedButton = null;
@@ -5949,6 +6450,7 @@
       state.lastResult = null;
       game.tutorial = {
         active: true,
+        kind: 'drag',
         step: 1,
         pieceIndex: 0,
         row: 6,
@@ -5977,6 +6479,7 @@
       if (tutorial.step === 1) {
         game.tutorial = {
           active: true,
+          kind: 'drag',
           step: 2,
           pieceIndex: 1,
           row: 9,
@@ -5987,13 +6490,44 @@
         return;
       }
       if (tutorial.step === 2) {
+        game.state.tray = [
+          new PieceModule.Piece('tutorial-spare', [[1, 1], [1, 1]], 2),
+          null,
+          null,
+        ];
+        game.state.spare = null;
         game.tutorial = {
           active: true,
+          kind: 'stash',
           step: 3,
+          pieceIndex: 0,
+          title: '第 3 步 · 备用格',
+          lines: ['把方块拖到右侧「备用」格，', '暂时放不下的方块可以先存起来。'],
+        };
+        return;
+      }
+      if (tutorial.step === 3) {
+        game.tutorial = {
+          active: true,
+          kind: 'retrieve',
+          step: 4,
+          pieceIndex: -1,
+          row: 3,
+          col: 3,
+          title: '第 4 步 · 取回方块',
+          lines: ['备用格里的方块可以拖回棋盘，', '把它放进棋盘上的虚线框。'],
+        };
+        return;
+      }
+      if (tutorial.step === 4) {
+        game.tutorial = {
+          active: true,
+          kind: 'info',
+          step: 5,
           title: '连击加分',
           lines: [
             '连续消除会叠加倍率，一次消多行分数更高。',
-            '点击「开始游戏」继续挑战。',
+            '点击「开始游戏」进入新的随机棋盘。',
           ],
         };
         return;
