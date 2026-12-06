@@ -342,6 +342,7 @@
       BEST_SCORE: 'gridpop:bestScore',
       TOTAL_LINES: 'gridpop:totalLines',
       TUTORIAL_DONE: 'gridpop:tutorialDoneV2',
+      CAMPAIGN_PROGRESS: 'gridpop:campaignUnlocked',
       SETTINGS: 'gridpop:settings',
     });
 
@@ -985,6 +986,11 @@
         this.spareUnlocked = opts.spareUnlocked !== false;
         this.spareUnlockSource = this.spareUnlocked ? 'default' : 'locked';
         this.spare = null;
+        this.mode = opts.mode === 'campaign' ? 'campaign' : 'infinite';
+        this.level = Math.max(0, Number(opts.level) || 0);
+        this.campaignTarget = Math.max(0, Number(opts.campaignTarget) || 0);
+        this.openingMin = Math.max(1, Number(opts.openingMin) || 18);
+        this.openingMax = Math.max(this.openingMin, Number(opts.openingMax) || 22);
 
         this.score = 0;
         this.combo = 0;
@@ -1027,7 +1033,8 @@
       _seedOpeningBoard() {
         var size = this.board.size;
         var maxPerLine = Math.max(4, Math.floor(size * 0.6));
-        var target = 18 + Math.floor(this.rng() * 5);
+        var minCount = Math.min(this.openingMin, this.openingMax);
+        var target = minCount + Math.floor(this.rng() * (this.openingMax - minCount + 1));
         var rowCount;
         var colCount;
         var placed;
@@ -1090,12 +1097,12 @@
             }
           }
 
-          if (placed >= 18 && shapeCount >= 4) break;
+          if (placed >= minCount && shapeCount >= 3) break;
         }
 
         // 极少数情况下形状全部落位失败，用少量单格补到最低密度。
         var topUp = 0;
-        while (placed < 18 && topUp < 32) {
+        while (placed < minCount && topUp < 32) {
           topUp += 1;
           var cell = this._randomOpeningCell(rowCount, colCount, maxPerLine);
           if (!cell) break;
@@ -1376,8 +1383,14 @@
           refilled = true;
         }
 
-        var gameOver = !this.hasMove();
-        if (gameOver) {
+        var levelClear =
+          this.mode === 'campaign' &&
+          this.campaignTarget > 0 &&
+          this.linesCleared >= this.campaignTarget;
+        var gameOver = !levelClear && !this.hasMove();
+        if (levelClear) {
+          this.phase = 'levelclear';
+        } else if (gameOver) {
           this.phase = 'gameover';
           this.newRecord = this.score > this.bestBeforeRun;
         }
@@ -1407,6 +1420,9 @@
           linesCleared: this.linesCleared,
           refilled: refilled,
           gameOver: gameOver,
+          levelClear: levelClear,
+          level: this.level,
+          campaignTarget: this.campaignTarget,
           newRecord: this.newRecord,
           phase: this.phase,
           tray: this.tray.slice(),
@@ -1615,17 +1631,18 @@
         var h = this.height;
         var buttonW = Math.min(layout.mode === 'portrait' ? w - 56 : 360, 360);
         buttonW = Math.max(210, buttonW);
-        var buttonH = clamp(h * 0.078, 52, 72);
-        var buttonY =
-          layout.mode === 'portrait'
-            ? clamp(h * 0.66, 300, h - buttonH - 84)
-            : clamp(h * 0.68, 235, h - buttonH - 40);
-        layout.homeButton = {
-          x: (w - buttonW) / 2,
-          y: buttonY,
-          w: buttonW,
-          h: buttonH,
+        var cardH = clamp(h * 0.105, 68, 94);
+        var gap = clamp(h * 0.016, 10, 16);
+        var totalH = cardH * 2 + gap;
+        var firstY = clamp(h * 0.55, 280, h - totalH - 56);
+        if (firstY + totalH > h - 36) firstY = Math.max(120, h - totalH - 36);
+        layout.homeButtons = {
+          infinite: { x: (w - buttonW) / 2, y: firstY, w: buttonW, h: cardH },
+          campaign: { x: (w - buttonW) / 2, y: firstY + cardH + gap, w: buttonW, h: cardH },
         };
+        // 兼容旧入口；闯关卡是主按钮。
+        layout.homeButton = layout.homeButtons.campaign;
+        layout.homeInfinite = layout.homeButtons.infinite;
 
         if (this.socialEnabled) {
           var margin = clamp(w * 0.045, 12, 28);
@@ -1856,6 +1873,12 @@
           button: button,
         };
         layout.restart = button;
+        layout.homeLink = {
+          x: modalX + 24,
+          y: modalY + modalH - 18,
+          w: modalW - 48,
+          h: 14,
+        };
         this._attachSettings(layout);
       }
 
@@ -1980,7 +2003,9 @@
         this._drawBackground();
 
         if (view.screen === 'home') {
-          this._drawHome(state, audio, view.pressedButton, view.profile);
+          this._drawHome(state, audio, view.pressedButton, view.profile, {
+            campaignUnlocked: view.campaignUnlocked,
+          });
           if (view.socialPanel) {
             this._drawSocialPanel(view);
           }
@@ -2014,6 +2039,8 @@
 
         if (state.phase === 'gameover') {
           this._drawGameOver(state, view.pressedButton);
+        } else if (state.phase === 'levelclear') {
+          this._drawLevelClear(state, view.pressedButton);
         }
 
         // 设置按钮始终位于最上层，游戏结束时也可操作。
@@ -2100,7 +2127,7 @@
         ctx.fillRect(0, 0, this.width, this.height);
       }
 
-      _drawHome(state, audio, pressedButton, profile) {
+      _drawHome(state, audio, pressedButton, profile, info) {
         var ctx = this.ctx;
         var w = this.width;
         var h = this.height;
@@ -2160,41 +2187,107 @@
           titleY + titleSize * 0.68
         );
 
-        // 关卡徽章
-        var badgeW = clamp(w * 0.44, 174, 248);
-        var badgeH = clamp(h * 0.055, 34, 44);
-        var badgeY = titleY + titleSize * 0.9 + (portrait ? 24 : 18);
+        var unlocked = info && info.campaignUnlocked ? info.campaignUnlocked : 1;
+        this._drawHomeModeCard(
+          this.layout.homeButtons.infinite,
+          pressedButton === 'mode-infinite',
+          'infinite',
+          state,
+          unlocked
+        );
+        this._drawHomeModeCard(
+          this.layout.homeButtons.campaign,
+          pressedButton === 'mode-campaign',
+          'campaign',
+          state,
+          unlocked
+        );
+
+        var footerY = this.layout.homeButtons.campaign.y + this.layout.homeButtons.campaign.h + (portrait ? 26 : 18);
+        ctx.font = font(600, clamp(h * 0.018, 10, 12));
+        ctx.fillStyle = 'rgba(213,225,255,0.34)';
+        ctx.textAlign = 'center';
+        ctx.fillText('选择模式开始游戏', w / 2, footerY);
+
+        if (this.socialEnabled) this._drawHomeSocialChips(profile, pressedButton);
+      }
+
+      _drawHomeModeCard(rect, pressed, kind, state, unlocked) {
+        var ctx = this.ctx;
+        var offset = pressed ? 2 : 0;
+        var isInfinite = kind === 'infinite';
         ctx.save();
-        this._roundRect(w / 2 - badgeW / 2, badgeY, badgeW, badgeH, badgeH / 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        this._roundRect(rect.x, rect.y + offset, rect.w, rect.h, clamp(rect.h * 0.24, 14, 22));
+        var bg = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h);
+        if (isInfinite) {
+          bg.addColorStop(0, 'rgba(255,201,60,0.17)');
+          bg.addColorStop(1, 'rgba(255,159,67,0.08)');
+        } else {
+          bg.addColorStop(0, 'rgba(46,216,182,0.17)');
+          bg.addColorStop(1, 'rgba(77,156,255,0.08)');
+        }
+        ctx.fillStyle = bg;
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,201,60,0.34)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = isInfinite
+          ? 'rgba(255,201,60,0.42)'
+          : 'rgba(46,216,182,0.42)';
+        ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.restore();
 
+        var iconR = clamp(rect.h * 0.30, 18, 26);
+        var iconX = rect.x + 16 + iconR;
+        var iconY = rect.y + offset + rect.h / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(iconX, iconY, iconR, 0, Math.PI * 2);
+        ctx.fillStyle = isInfinite ? 'rgba(255,201,60,0.20)' : 'rgba(46,216,182,0.20)';
+        ctx.fill();
+        ctx.strokeStyle = isInfinite ? 'rgba(255,214,110,0.55)' : 'rgba(140,245,221,0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = isInfinite ? '#FFD66E' : '#8CF5DD';
+        ctx.font = font(900, clamp(rect.h * 0.25, 15, 22));
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = font(800, clamp(badgeH * 0.38, 14, 18));
-        ctx.fillStyle = '#FFD66E';
-        ctx.fillText('第 1 关', w / 2, badgeY + badgeH * 0.51);
+        ctx.fillText(isInfinite ? '∞' : String(unlocked), iconX, iconY + 1);
+        ctx.restore();
 
-        var bestY = badgeY + badgeH + 22;
-        ctx.font = font(600, clamp(h * 0.022, 11, 15));
-        ctx.fillStyle = 'rgba(213,225,255,0.55)';
-        ctx.fillText('最高分 ' + formatNumber(state.bestScore), w / 2, bestY);
-
-        this._drawJellyButton(button, '开始第 1 关', pressedButton === 'start');
-
-        ctx.font = font(600, clamp(h * 0.018, 10, 12));
-        ctx.fillStyle = 'rgba(213,225,255,0.32)';
+        var textX = rect.x + 34 + iconR * 2;
+        var textW = rect.w - (textX - rect.x) - 58;
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#F6F8FF';
+        ctx.font = font(800, clamp(rect.h * 0.23, 15, 21));
+        ctx.fillText(isInfinite ? '无限流' : '闯关模式', textX, rect.y + offset + rect.h * 0.34);
+        ctx.fillStyle = 'rgba(213,225,255,0.62)';
+        ctx.font = font(600, clamp(rect.h * 0.13, 9, 12));
         ctx.fillText(
-          '拖动方块 · 填满整行 · 连续消除',
-          w / 2,
-          button.y + button.h + (portrait ? 28 : 20)
+          isInfinite ? '无限刷新分数 · 冲击最高纪录' : '10 关阶梯挑战 · 逐步变难',
+          textX,
+          rect.y + offset + rect.h * 0.58,
+          textW
         );
+        ctx.fillStyle = isInfinite ? 'rgba(255,224,138,0.55)' : 'rgba(140,245,221,0.60)';
+        ctx.font = font(600, clamp(rect.h * 0.115, 8, 10.5));
+        ctx.fillText(
+          isInfinite
+            ? '好友排行 · 接入微信后开放'
+            : '已解锁 ' + unlocked + '/10 · 最高分 ' + formatNumber(state.bestScore),
+          textX,
+          rect.y + offset + rect.h * 0.80,
+          textW
+        );
+        ctx.restore();
 
-        if (this.socialEnabled) this._drawHomeSocialChips(profile, pressedButton);
+        ctx.save();
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isInfinite ? 'rgba(255,224,138,0.72)' : 'rgba(140,245,221,0.72)';
+        ctx.font = font(900, clamp(rect.h * 0.20, 12, 18));
+        ctx.fillText('›', rect.x + rect.w - 18, rect.y + offset + rect.h * 0.5);
+        ctx.restore();
       }
 
       _drawHomeSocialChips(profile, pressedButton) {
@@ -2456,6 +2549,18 @@
         return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
       }
 
+      hitHomeMode(x, y) {
+        var buttons = this.layout && this.layout.homeButtons;
+        if (!buttons) return null;
+        if (this._hitRect(buttons.infinite, x, y)) return 'infinite';
+        if (this._hitRect(buttons.campaign, x, y)) return 'campaign';
+        return null;
+      }
+
+      _hitRect(r, x, y) {
+        return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      }
+
       hitSocialClose(x, y) {
         var r = this._socialLayout && this._socialLayout.close;
         return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -2511,7 +2616,17 @@
         var subSize = clamp(header.h * 0.115, 9, 12);
         ctx.font = font(700, subSize);
         ctx.fillStyle = 'rgba(213,225,255,0.52)';
-        ctx.fillText(this.pureChinese ? '10 × 10 · 方块消除' : 'GRID POP · 1010', header.x, header.y + header.h * 0.75);
+        var subText =
+          state.mode === 'campaign' && state.level
+            ? state.campaignTarget > 0
+              ? '第 ' + state.level + ' 关 · ' +
+                Math.min(state.linesCleared, state.campaignTarget) + '/' +
+                state.campaignTarget + ' 行'
+              : '第 ' + state.level + ' 关 · 教学'
+            : this.pureChinese
+              ? '10 × 10 · 方块消除'
+              : 'GRID POP · 1010';
+        ctx.fillText(subText, header.x, header.y + header.h * 0.75);
 
         // 分值卡片
         ctx.save();
@@ -3793,7 +3908,12 @@
         ctx.textBaseline = 'middle';
         ctx.font = font(900, titleSize);
         ctx.fillStyle = '#F6F8FF';
-        ctx.fillText(state.newRecord ? '新纪录！' : '游戏结束', centerX, modal.y + modal.h * 0.14);
+        var gameOverTitle = state.newRecord
+          ? '新纪录！'
+          : state.mode === 'campaign'
+            ? '本关失败'
+            : '游戏结束';
+        ctx.fillText(gameOverTitle, centerX, modal.y + modal.h * 0.14);
 
         var scoreLabelSize = clamp(modal.w * 0.032, 10, 13);
         ctx.font = font(600, scoreLabelSize);
@@ -3830,13 +3950,95 @@
         this._drawStat('最高连击', '×' + state.bestCombo, statsX + third * 1.5, statsTop, statsH, third - 8);
         this._drawStat('历史最高', formatNumber(state.displayBestScore()), statsX + third * 2.5, statsTop, statsH, third - 8);
 
-        this._drawJellyButton(modal.button, '再来一局', pressedButton === 'restart');
+        this._drawJellyButton(
+          modal.button,
+          state.mode === 'campaign' ? '重试本关' : '再来一局',
+          pressedButton === 'restart'
+        );
+        this._drawHomeLink(pressedButton === 'home');
+      }
 
-        if (this.layout.mode === 'portrait') {
-          ctx.font = font(500, 10);
-          ctx.fillStyle = 'rgba(213,225,255,0.32)';
-          ctx.fillText('点击按钮重新开始', centerX, modal.y + modal.h - 12);
-        }
+      _drawHomeLink(pressed) {
+        var ctx = this.ctx;
+        var link = this.layout.homeLink;
+        if (!link) return;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(600, 10);
+        ctx.fillStyle = pressed ? '#FFD66E' : 'rgba(213,225,255,0.40)';
+        ctx.fillText('返回主页', link.x + link.w / 2, link.y + link.h / 2);
+        ctx.restore();
+      }
+
+      hitHome(x, y) {
+        var link = this.layout && this.layout.homeLink;
+        return !!link && x >= link.x && y >= link.y && x <= link.x + link.w && y <= link.y + link.h;
+      }
+
+      hitLevelNext(x, y) {
+        return this.hitRestart(x, y);
+      }
+
+      _drawLevelClear(state, pressedButton) {
+        var ctx = this.ctx;
+        var modal = this.layout.modal;
+        var w = this.width;
+        var h = this.height;
+        var centerX = modal.x + modal.w / 2;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(3,7,13,0.76)';
+        ctx.fillRect(0, 0, w, h);
+        this._roundRect(modal.x, modal.y, modal.w, modal.h, 26);
+        var g = ctx.createLinearGradient(modal.x, modal.y, modal.x, modal.y + modal.h);
+        g.addColorStop(0, '#17302B');
+        g.addColorStop(1, '#0C1729');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(46,216,182,0.34)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = font(900, clamp(modal.w * 0.082, 23, 32));
+        ctx.fillStyle = '#8CF5DD';
+        ctx.fillText('第 ' + state.level + ' 关通关！', centerX, modal.y + modal.h * 0.15);
+
+        ctx.font = font(600, clamp(modal.w * 0.034, 11, 14));
+        ctx.fillStyle = 'rgba(225,237,255,0.66)';
+        ctx.fillText(
+          state.level >= 10 ? '十关全部完成' : '目标 ' + state.campaignTarget + ' 行已完成',
+          centerX,
+          modal.y + modal.h * 0.26
+        );
+
+        ctx.font = font(800, clamp(modal.w * 0.13, 34, 52));
+        ctx.fillStyle = '#FFD15C';
+        ctx.fillText(formatNumber(state.score), centerX, modal.y + modal.h * 0.40);
+
+        var statsTop = modal.y + modal.h * 0.50;
+        var statsH = clamp(modal.h * 0.15, 52, 68);
+        var statsX = modal.x + clamp(modal.w * 0.075, 18, 30);
+        var statsW = modal.w - (statsX - modal.x) * 2;
+        this._roundRect(statsX, statsTop, statsW, statsH, 14);
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        ctx.fill();
+        var third = statsW / 3;
+        this._drawStat('本关得分', formatNumber(state.score), statsX + third * 0.5, statsTop, statsH, third - 8);
+        this._drawStat('消除行数', String(state.linesCleared), statsX + third * 1.5, statsTop, statsH, third - 8);
+        this._drawStat('最高连击', '×' + state.bestCombo, statsX + third * 2.5, statsTop, statsH, third - 8);
+        ctx.restore();
+
+        this._drawJellyButton(
+          modal.button,
+          state.level >= 10 ? '完成挑战' : '下一关',
+          pressedButton === 'next'
+        );
+        this._drawHomeLink(pressedButton === 'home');
       }
 
       _drawJellyButton(button, label, pressed) {
@@ -5473,6 +5675,20 @@
     var InputHandler = hasCommonJS ? require('./input/InputHandler.js') : root.BB.Input.InputHandler;
     var AudioEngine = hasCommonJS ? require('./audio/AudioEngine.js') : root.BB.Audio.AudioEngine;
 
+    // 10 个阶梯关卡：前三关目标低、开局轻，之后逐步增加目标行数和开局密度。
+    var CAMPAIGN_LEVELS = [
+      { level: 1, targetLines: 1, openingMin: 8, openingMax: 10, title: '热身' },
+      { level: 2, targetLines: 2, openingMin: 10, openingMax: 12, title: '起步' },
+      { level: 3, targetLines: 3, openingMin: 12, openingMax: 14, title: '连消' },
+      { level: 4, targetLines: 5, openingMin: 14, openingMax: 16, title: '进阶' },
+      { level: 5, targetLines: 7, openingMin: 16, openingMax: 18, title: '加速' },
+      { level: 6, targetLines: 9, openingMin: 18, openingMax: 20, title: '压力' },
+      { level: 7, targetLines: 12, openingMin: 18, openingMax: 22, title: '挑战' },
+      { level: 8, targetLines: 15, openingMin: 20, openingMax: 24, title: '高手' },
+      { level: 9, targetLines: 18, openingMin: 22, openingMax: 26, title: '极限' },
+      { level: 10, targetLines: 21, openingMin: 24, openingMax: 28, title: '大师' },
+    ];
+
     var STORAGE_KEYS = CONSTANTS.STORAGE_KEYS;
     var DEFAULT_SETTINGS = CONSTANTS.DEFAULT_SETTINGS || {
       sfxVolume: 0.9,
@@ -5745,6 +5961,11 @@
           audio = createSilentAudio();
         }
         var storedTutorial = platform.getStorage(STORAGE_KEYS.TUTORIAL_DONE, false);
+        var storedCampaign = safeNumber(
+          platform.getStorage(STORAGE_KEYS.CAMPAIGN_PROGRESS, 1),
+          1
+        );
+        var campaignUnlocked = Math.max(1, Math.min(10, Math.floor(storedCampaign) || 1));
 
         var game = {
           platform: platform,
@@ -5766,6 +5987,9 @@
           screen: 'home',
           tutorial: null,
           shouldTutorial: !isStoredTrue(storedTutorial),
+          mode: 'infinite',
+          campaignLevel: 1,
+          campaignUnlocked: campaignUnlocked,
           pressedButton: null,
           socialEnabled: platform.name === 'wechat' && typeof platform.requestUserProfile === 'function',
           profile: platform.getSocialProfile
@@ -6183,14 +6407,32 @@
           game.pressedButton = 'rank';
           return;
         }
-        // 主页任意位置轻触都能开始，按钮仍是主要视觉入口。
-        game.pressedButton = 'start';
+        var homeMode = game.renderer.hitHomeMode(point.x, point.y);
+        if (homeMode === 'infinite') {
+          game.pressedButton = 'mode-infinite';
+          return;
+        }
+        if (homeMode === 'campaign') {
+          game.pressedButton = 'mode-campaign';
+          return;
+        }
+        return;
+      }
+
+      if (game.state.phase === 'levelclear') {
+        if (game.renderer.hitLevelNext(point.x, point.y)) {
+          game.pressedButton = 'next';
+        } else if (game.renderer.hitHome(point.x, point.y)) {
+          game.pressedButton = 'home';
+        }
         return;
       }
 
       if (game.state.phase === 'gameover') {
         if (game.renderer.hitRestart(point.x, point.y)) {
           game.pressedButton = 'restart';
+        } else if (game.renderer.hitHome(point.x, point.y)) {
+          game.pressedButton = 'home';
         }
         return;
       }
@@ -6287,12 +6529,29 @@
           openSocialPanel(game, 'rank');
           return;
         }
-        if (
-          button === 'start' &&
-          game.screen === 'home'
-        ) {
+        if (button === 'mode-infinite' && game.screen === 'home') {
           safePlaySound(game.audio, 'button');
-          startLevel(game);
+          startGameMode(game, 'infinite');
+          return;
+        }
+        if (button === 'mode-campaign' && game.screen === 'home') {
+          safePlaySound(game.audio, 'button');
+          startCampaign(game, game.campaignUnlocked);
+          return;
+        }
+        if (button === 'start' && game.screen === 'home') {
+          safePlaySound(game.audio, 'button');
+          startGameMode(game, 'infinite');
+          return;
+        }
+        if (button === 'home') {
+          safePlaySound(game.audio, 'button');
+          goHome(game);
+          return;
+        }
+        if (button === 'next' && game.state.phase === 'levelclear') {
+          safePlaySound(game.audio, 'button');
+          nextCampaignLevel(game);
           return;
         }
         if (
@@ -6307,7 +6566,11 @@
         return;
       }
 
-      if (game.screen !== 'playing' || game.state.phase === 'gameover') return;
+      if (
+        game.screen !== 'playing' ||
+        game.state.phase === 'gameover' ||
+        game.state.phase === 'levelclear'
+      ) return;
       var drag = game.drag;
       if (!drag) return;
 
@@ -6372,6 +6635,14 @@
         }, result.clearedLines > 0 ? 320 : 160);
       }
 
+      if (result.levelClear && game.mode === 'campaign') {
+        var unlocked = Math.min(10, Math.max(game.campaignUnlocked, game.state.level + 1));
+        if (unlocked !== game.campaignUnlocked) {
+          game.campaignUnlocked = unlocked;
+          game.platform.setStorage(STORAGE_KEYS.CAMPAIGN_PROGRESS, unlocked);
+        }
+      }
+
       if (game.tutorial && game.tutorial.active) advanceTutorial(game);
 
       if (game.state.bestScore > game.savedBest) {
@@ -6393,6 +6664,71 @@
       return result;
     }
 
+    function configurePlayState(game, mode, level) {
+      var state = game.state;
+      if (mode === 'campaign') {
+        var cfg = CAMPAIGN_LEVELS[Math.max(0, Math.min(CAMPAIGN_LEVELS.length - 1, level - 1))];
+        game.mode = 'campaign';
+        game.campaignLevel = cfg.level;
+        state.mode = 'campaign';
+        state.level = cfg.level;
+        state.campaignTarget = cfg.targetLines;
+        state.openingMin = cfg.openingMin;
+        state.openingMax = cfg.openingMax;
+      } else {
+        game.mode = 'infinite';
+        state.mode = 'infinite';
+        state.level = 0;
+        state.campaignTarget = 0;
+        state.openingMin = 18;
+        state.openingMax = 22;
+      }
+    }
+
+    function startGameMode(game, mode, level) {
+      if (game.gameoverSoundTimer) {
+        clearTimeout(game.gameoverSoundTimer);
+        game.gameoverSoundTimer = null;
+      }
+      if (game.socialPanel) closeSocialPanel(game);
+      configurePlayState(
+        game,
+        mode,
+        mode === 'campaign' ? level || game.campaignUnlocked : 0
+      );
+      game.screen = 'playing';
+      game.tutorial = null;
+      game.pressedButton = null;
+      game.state.startNewGame();
+      game.renderer.clearEffects();
+      game.drag = null;
+      if (game.shouldTutorial) setupTutorial(game);
+      game.lastFrame = game.platform.now();
+    }
+
+    function startCampaign(game, level) {
+      game.campaignLevel = Math.max(1, Math.min(10, level));
+      startGameMode(game, 'campaign', game.campaignLevel);
+    }
+
+    function goHome(game) {
+      game.screen = 'home';
+      game.tutorial = null;
+      game.drag = null;
+      game.pressedButton = null;
+      game.settingsOpen = false;
+      game.socialPanel = null;
+      game.lastFrame = game.platform.now();
+    }
+
+    function nextCampaignLevel(game) {
+      if (game.state.level >= 10) {
+        goHome(game);
+        return;
+      }
+      startCampaign(game, game.state.level + 1);
+    }
+
     function restartGame(game) {
       if (game.gameoverSoundTimer) {
         clearTimeout(game.gameoverSoundTimer);
@@ -6412,19 +6748,7 @@
      * 从主页开始第 1 关。首次进入会注入两步聚光引导，完成后不再重复。
      */
     function startLevel(game) {
-      if (game.gameoverSoundTimer) {
-        clearTimeout(game.gameoverSoundTimer);
-        game.gameoverSoundTimer = null;
-      }
-      if (game.socialPanel) closeSocialPanel(game);
-      game.screen = 'playing';
-      game.tutorial = null;
-      game.pressedButton = null;
-      game.state.startNewGame();
-      game.renderer.clearEffects();
-      game.drag = null;
-      if (game.shouldTutorial) setupTutorial(game);
-      game.lastFrame = game.platform.now();
+      startGameMode(game, 'infinite');
     }
 
     /**
@@ -6433,6 +6757,8 @@
      */
     function setupTutorial(game) {
       var state = game.state;
+      state._tutorialCampaignTarget = state.campaignTarget;
+      state.campaignTarget = 0;
       state.board.reset();
       for (var c = 0; c < 9; c++) state.board.cells[9][c] = 4;
       state.board._recount();
@@ -6461,6 +6787,10 @@
     }
 
     function finishTutorial(game, restart) {
+      if (game.state._tutorialCampaignTarget != null) {
+        game.state.campaignTarget = game.state._tutorialCampaignTarget;
+        game.state._tutorialCampaignTarget = null;
+      }
       game.tutorial = null;
       game.shouldTutorial = false;
       game.platform.setStorage(STORAGE_KEYS.TUTORIAL_DONE, true);
