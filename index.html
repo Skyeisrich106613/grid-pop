@@ -1772,7 +1772,7 @@
         var rightW = Math.max(130, w - margin - rightX);
 
         var slotGap = clamp(rightW * 0.035, 8, 16);
-        var slotW = Math.max(40, (rightW - slotGap * 3) / 4);
+        var slotW = Math.max(24, (rightW - slotGap * 3) / 4);
         var slotH = Math.min(boardSize * 0.64, h * 0.38, 180);
         var slotsY = boardY + Math.max(8, (boardSize - slotH) / 2 + 8);
 
@@ -3022,7 +3022,7 @@
           }
           var spareIndex = this.layout.traySlots.length - 1;
           var bounds = this.getTrayPieceBounds(spareIndex, state.spare);
-          if (bounds) this._drawPieceAt(state.spare, bounds.x, bounds.y + clamp(slot.h * 0.035, 2, 6), bounds.cell, 1);
+          if (bounds) this._drawPieceAt(state.spare, bounds.x, bounds.y, bounds.cell, 1);
         } else {
           var r = clamp(slot.w * 0.10, 4, 7);
           ctx.strokeStyle = 'rgba(255,224,138,0.30)';
