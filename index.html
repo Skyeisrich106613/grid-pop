@@ -4597,9 +4597,9 @@
     'use strict';
 
     var AudioContextClass = root.AudioContext || root.webkitAudioContext;
-    var BPM = 82;
+    var BPM = 88;
     var STEP_DURATION = 60 / BPM / 4; // 十六分音符
-    var STEP_COUNT = 64;
+    var STEP_COUNT = 128;
 
     // D 大调色彩的和弦进行：Dmaj7 / Bm7 / Gmaj7 / A7
     var CHORDS = [
@@ -4609,17 +4609,25 @@
       { bass: 55.0, notes: [110.0, 138.59, 164.81, 196.0] },
     ];
 
-    // D 大调五声音阶。64 步旋律，四小节各有不同走向，避免每小节重复。
+    // D 大调五声音阶。A 段 4 小节 + B 段 4 小节，形成 8 小节循环。
     var MELODY = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
     var MELODY_STEPS = [
-      // Dmaj7
+      // A1 Dmaj7
       0, -1, 2, -1, 4, -1, 3, -1, 2, -1, 4, -1, 5, -1, 4, 3,
-      // Bm7
+      // A2 Bm7
       2, -1, 1, -1, 2, -1, 4, -1, 3, -1, 2, -1, 1, -1, 2, -1,
-      // Gmaj7
+      // A3 Gmaj7
       4, -1, 3, -1, 2, -1, 0, -1, 2, -1, 4, -1, 5, -1, 6, 5,
-      // A7
+      // A4 A7
       4, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, 4, -1, 2, -1,
+      // B1 Dmaj7：旋律抬高，节奏更舒展
+      4, -1, 5, -1, 6, -1, 5, -1, 4, -1, 3, -1, 4, -1, 5, -1,
+      // B2 Bm7
+      3, -1, 4, -1, 5, -1, 3, -1, 2, -1, 4, -1, 3, -1, 2, -1,
+      // B3 Gmaj7
+      5, -1, 6, -1, 7, -1, 6, -1, 5, -1, 4, -1, 5, -1, 6, -1,
+      // B4 A7
+      4, -1, 3, -1, 5, -1, 4, -1, 3, -1, 2, -1, 4, -1, 2, -1,
     ];
 
     function clamp(value, min, max) {
@@ -5080,6 +5088,7 @@
       _scheduleStep(step, time) {
         var bar = Math.floor(step / 16) % 4;
         var inBar = step % 16;
+        var section = step >= 64 ? 1 : 0;
         var chord = CHORDS[bar];
         this.currentBar = bar;
 
@@ -5114,17 +5123,46 @@
           });
         }
 
-        // 64 步旋律：四小节各有不同走向，带少量留白。
+        // 轻轻的底鼓心跳，只在正拍出现，避免盖住旋律。
+        if (inBar === 0 || inBar === 8) {
+          this._tone({
+            when: time,
+            freq: 55,
+            type: 'sine',
+            duration: 0.16,
+            gain: 0.010,
+            attack: 0.008,
+            filter: 170,
+            dest: this.musicBus,
+          });
+        }
+
+        // B 段加入高音琶音，让 8 小节循环的第二半更有层次。
+        if (section === 1 && (inBar === 2 || inBar === 6 || inBar === 10 || inBar === 14)) {
+          var arp = [0, 2, 1, 3][Math.floor(inBar / 4) % 4];
+          this._tone({
+            when: time,
+            freq: chord.notes[arp] * 2,
+            type: 'sine',
+            duration: 0.34,
+            gain: 0.010,
+            attack: 0.008,
+            filter: 4200,
+            dest: this.musicBus,
+          });
+        }
+
+        // 128 步旋律：A 段偏轻，B 段抬高并收紧时值。
         var index = MELODY_STEPS[step];
         if (index >= 0) {
           this._tone({
             when: time,
             freq: MELODY[index],
             type: index % 2 === 0 ? 'sine' : 'triangle',
-            duration: 0.64,
-            gain: 0.034,
+            duration: section ? 0.54 : 0.64,
+            gain: section ? 0.031 : 0.034,
             attack: 0.012,
-            filter: 2800,
+            filter: section ? 3000 : 2800,
             dest: this.musicBus,
           });
         }
