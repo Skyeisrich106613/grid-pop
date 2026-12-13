@@ -3521,6 +3521,29 @@
           if (ctx.setLineDash) ctx.setLineDash([]);
         }
 
+        // 目标位置先画出“半透明方块影子”，让玩家直接看到松手后的结果。
+        if (targetCells.length) {
+          for (var g = 0; g < targetCells.length; g++) {
+            var ghostCell = targetCells[g].rect;
+            this._drawBlock(
+              ghostCell.x,
+              ghostCell.y,
+              ghostCell.w,
+              piece.colorId,
+              0.30 + pulse * 0.06
+            );
+          }
+        }
+
+        // 第 3 步：备用格中也画出方块影子，而不只是一个空框。
+        if (tutorial.kind === 'stash') {
+          var ghostSlotIndex = this.layout.traySlots.length - 1;
+          var ghostBounds = this.getTrayPieceBounds(ghostSlotIndex, piece);
+          if (ghostBounds) {
+            this._drawPieceAt(piece, ghostBounds.x, ghostBounds.y, ghostBounds.cell, 0.28 + pulse * 0.06);
+          }
+        }
+
         // 方块托盘的脉冲描边
         this._roundRect(sourceHole.x, sourceHole.y, sourceHole.w, sourceHole.h, 10);
         ctx.strokeStyle = 'rgba(255,201,60,' + (0.45 + pulse * 0.35) + ')';
@@ -3700,6 +3723,21 @@
         var lines = tutorial.lines || [];
         for (var i = 0; i < lines.length; i++) {
           ctx.fillText(lines[i], card.x + 24, card.y + 44 + i * 17);
+        }
+
+        // 步骤进度点，让玩家知道还有多少步。
+        var total = 5;
+        var dotGap = 9;
+        var dotR = 2.3;
+        var dotsX = card.x + 24;
+        var dotsY = card.y + card.h - 9;
+        for (var d = 0; d < total; d++) {
+          ctx.beginPath();
+          ctx.arc(dotsX + d * dotGap, dotsY, dotR, 0, Math.PI * 2);
+          ctx.fillStyle = d + 1 <= tutorial.step
+            ? 'rgba(255,214,110,0.95)'
+            : 'rgba(255,255,255,0.16)';
+          ctx.fill();
         }
 
         this._drawTutorialSkip(tutorial);
@@ -6819,8 +6857,8 @@
         pieceIndex: 0,
         row: 6,
         col: 3,
-        title: '第 1 步 · 拖动方块',
-        lines: ['按住下方高亮的方块，拖到棋盘上的虚线框内。'],
+        title: '第 1/5 步 · 拖动方块',
+        lines: ['按住发光的方块，拖到棋盘半透明影子上，松手。'],
       };
     }
 
@@ -6852,8 +6890,8 @@
           pieceIndex: 1,
           row: 9,
           col: 9,
-          title: '第 2 步 · 填满整行',
-          lines: ['把单格方块放到右下角，填满底行即可消除。'],
+          title: '第 2/5 步 · 填满整行',
+          lines: ['把单格方块拖到右下角影子处，补满底行就会消除。'],
         };
         return;
       }
@@ -6869,7 +6907,7 @@
           kind: 'stash',
           step: 3,
           pieceIndex: 0,
-          title: '第 3 步 · 备用格',
+          title: '第 3/5 步 · 备用格',
           lines: ['把方块拖到右侧「备用」格，', '暂时放不下的方块可以先存起来。'],
         };
         return;
@@ -6882,7 +6920,7 @@
           pieceIndex: -1,
           row: 3,
           col: 3,
-          title: '第 4 步 · 取回方块',
+          title: '第 4/5 步 · 取回方块',
           lines: ['备用格里的方块可以拖回棋盘，', '把它放进棋盘上的虚线框。'],
         };
         return;
