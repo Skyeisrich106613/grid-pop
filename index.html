@@ -353,16 +353,17 @@
     });
 
     // 格子色板。Board 只存 colorId，渲染层负责把它变成渐变和光效。
+    // 巧克力口味色板：黑巧/牛奶/白巧/草莓/抹茶/焦糖/咖啡/薄荷/红宝石
     var COLORS = Object.freeze([
-      { name: 'coral', base: '#FF6B6B', light: '#FFB0AE', dark: '#C93F4F', glow: 'rgba(255,107,107,.45)' },
-      { name: 'gold', base: '#FFC93C', light: '#FFE58F', dark: '#C89116', glow: 'rgba(255,201,60,.45)' },
-      { name: 'mint', base: '#2ED8B6', light: '#8CF5DD', dark: '#149C8A', glow: 'rgba(46,216,182,.45)' },
-      { name: 'sky', base: '#4D9CFF', light: '#9BC7FF', dark: '#2965C4', glow: 'rgba(77,156,255,.45)' },
-      { name: 'violet', base: '#A78BFA', light: '#D5C8FF', dark: '#7153C7', glow: 'rgba(167,139,250,.45)' },
-      { name: 'pink', base: '#FF7AB6', light: '#FFB9D8', dark: '#C34682', glow: 'rgba(255,122,182,.45)' },
-      { name: 'orange', base: '#FF9F43', light: '#FFD09C', dark: '#C46A12', glow: 'rgba(255,159,67,.45)' },
-      { name: 'lime', base: '#A3E635', light: '#D2F58C', dark: '#6E9D16', glow: 'rgba(163,230,53,.45)' },
-      { name: 'cyan', base: '#22D3EE', light: '#9CEFFF', dark: '#0E94A8', glow: 'rgba(34,211,238,.45)' },
+      { name: 'dark-choco', base: '#6B3F26', light: '#9A6540', dark: '#42240F', glow: 'rgba(107,63,38,.45)' },
+      { name: 'milk-choco', base: '#B07B4F', light: '#D8AB7C', dark: '#7E5230', glow: 'rgba(176,123,79,.45)' },
+      { name: 'white-choco', base: '#F0DFC2', light: '#FFF6E3', dark: '#CDB088', glow: 'rgba(240,223,194,.45)' },
+      { name: 'strawberry', base: '#E58AA5', light: '#F6BDD0', dark: '#B85C7C', glow: 'rgba(229,138,165,.45)' },
+      { name: 'matcha', base: '#93B06E', light: '#BED69B', dark: '#67824A', glow: 'rgba(147,176,110,.45)' },
+      { name: 'caramel', base: '#D29A45', light: '#EDC27E', dark: '#9C6C26', glow: 'rgba(210,154,69,.45)' },
+      { name: 'coffee', base: '#7A5138', light: '#A67B58', dark: '#4E2F1D', glow: 'rgba(122,81,56,.45)' },
+      { name: 'mint-choco', base: '#7FBF9E', light: '#B4E3C9', dark: '#4F9271', glow: 'rgba(127,191,158,.45)' },
+      { name: 'ruby', base: '#C25E7E', light: '#E39AB2', dark: '#8E3A56', glow: 'rgba(194,94,126,.45)' },
     ]);
 
     /**
@@ -3177,7 +3178,7 @@
         if (size <= 0.5) return;
         var ctx = this.ctx;
         var color = colorFor(colorId);
-        var radius = Math.max(3, size * 0.30);
+        var radius = Math.max(3, size * 0.20);
         var bottom = Math.max(1, size * 0.045);
         var a = alpha == null ? 1 : alpha;
         // 浏览器会把方块烘焙成贴图，可以放心使用渐变/阴影；
@@ -3260,6 +3261,35 @@
           ctx.fill();
         }
 
+        // 巧克力块斜面：内嵌台面，上/左亮边、下/右暗边，像板巧的一格。
+        var inset = size * 0.16;
+        this._roundRect(x + inset, y + inset, size - inset * 2, size - inset * 2 - bottom, Math.max(2, radius * 0.55));
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = Math.max(0.8, size * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(x + inset, y + size - inset - bottom);
+        ctx.lineTo(x + inset, y + inset);
+        ctx.lineTo(x + size - inset, y + inset);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.moveTo(x + size - inset, y + inset);
+        ctx.lineTo(x + size - inset, y + size - inset - bottom);
+        ctx.lineTo(x + inset, y + size - inset - bottom);
+        ctx.stroke();
+        // 可可斑点（按口味固定位置，贴图烘焙时生成）
+        ctx.fillStyle = 'rgba(0,0,0,0.10)';
+        for (var sp = 0; sp < 4; sp++) {
+          var seed = (colorId + 1) * 37 + sp * 53;
+          var sx = x + size * (0.24 + ((seed * 29) % 52) / 100);
+          var sy = y + size * (0.24 + ((seed * 41) % 52) / 100);
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(0.7, size * 0.022), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         // 细描边让圆角边缘更清晰，同时不至于变硬。
         this._roundRect(x + 0.5, y + 0.5, size - 1, size - 1, radius);
         ctx.strokeStyle = 'rgba(255,255,255,0.24)';
@@ -3315,8 +3345,8 @@
         if (burstCells.length) {
           this.clearPops.push({
             cells: burstCells,
-            life: 0.3,
-            duration: 0.3,
+            life: 0.55,
+            duration: 0.55,
             bright: (result.combo || 0) >= 2,
           });
           if (this.clearPops.length > 4) this.clearPops.shift();
@@ -3337,8 +3367,8 @@
             this.particles.push({
               x: rect.x + rect.w * (0.3 + Math.random() * 0.4),
               y: rect.y + rect.h * (0.3 + Math.random() * 0.4),
-              vx: (Math.random() - 0.5) * (comboBoost ? 310 : 260),
-              vy: -90 - Math.random() * (comboBoost ? 230 : 190),
+              vx: (Math.random() - 0.5) * 70,
+              vy: 30 + Math.random() * 90,
               size: Math.max(2, rect.w * (0.10 + Math.random() * 0.14) * (comboBoost ? 1.16 : 1)),
               color: comboBoost
                 ? (Math.random() > 0.35 ? '#FFFFFF' : color.light)
@@ -3822,32 +3852,46 @@
       }
 
       _drawClearPops() {
+        // 巧克力融化：整格变软下沉、横向摊开，底部滴下巧克力滴后消失。
         var ctx = this.ctx;
         for (var i = 0; i < this.clearPops.length; i++) {
           var pop = this.clearPops[i];
           var t = 1 - pop.life / pop.duration;
-          var ease = 1 - Math.pow(1 - t, 2);
-          var scale = 1 + 0.38 * ease;
-          var alpha = clamp(1 - Math.pow(t, 1.55), 0, 1);
-          var flash = Math.max(0, 1 - t * 3.4);
-
+          var ease = t * t * (3 - 2 * t);
+          var alpha = clamp(1 - Math.pow(t, 2.2), 0, 1);
           for (var j = 0; j < pop.cells.length; j++) {
             var cell = pop.cells[j];
             var rect = this._cellRect(cell.row, cell.col);
-            var radius = Math.max(3, rect.w * 0.28);
+            var color = colorFor(cell.colorId);
             ctx.save();
-            ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
-            ctx.scale(scale, scale);
+            ctx.translate(
+              rect.x + rect.w / 2,
+              rect.y + rect.h / 2 + rect.h * 0.36 * ease
+            );
+            ctx.scale(1 + 0.22 * ease, Math.max(0.12, 1 - 0.78 * ease));
             this._drawBlock(-rect.w / 2, -rect.h / 2, rect.w, cell.colorId, alpha);
-            if (flash > 0) {
-              ctx.globalAlpha = flash * (pop.bright ? 0.78 : 0.55);
-              if (pop.bright) ctx.globalCompositeOperation = 'lighter';
-              this._roundRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h, radius);
-              ctx.fillStyle = pop.bright ? '#FFF7C9' : '#FFFFFF';
-              ctx.fill();
-              ctx.globalCompositeOperation = 'source-over';
-            }
+            // 融化后的湿亮光泽
+            ctx.globalAlpha = alpha * 0.35 * ease;
+            this._roundRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h, Math.max(3, rect.w * 0.2));
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
             ctx.restore();
+            // 滴落的巧克力滴
+            if (t > 0.25) {
+              var dripT = (t - 0.25) / 0.75;
+              ctx.save();
+              ctx.globalAlpha = alpha * 0.9;
+              ctx.fillStyle = color.dark;
+              for (var d = 0; d < 2; d++) {
+                var dx = rect.x + rect.w * (0.3 + d * 0.4 + ((cell.col + d) % 3) * 0.05);
+                var dy = rect.y + rect.h * (0.72 + dripT * 0.55);
+                var dr = rect.w * (0.05 + dripT * 0.05) * (1 - dripT * 0.4);
+                ctx.beginPath();
+                ctx.ellipse(dx, dy, dr * 0.75, dr * 1.25, 0, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.restore();
+            }
           }
         }
       }
