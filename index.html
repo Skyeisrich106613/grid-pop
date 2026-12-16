@@ -4659,37 +4659,37 @@
     'use strict';
 
     var AudioContextClass = root.AudioContext || root.webkitAudioContext;
-    var BPM = 88;
+    var BPM = 92;
     var STEP_DURATION = 60 / BPM / 4; // 十六分音符
     var STEP_COUNT = 128;
 
-    // D 大调色彩的和弦进行：Dmaj7 / Bm7 / Gmaj7 / A7
+    // I–V–vi–IV 四和弦极简循环（grid-pop-music 规则，提炼自 ReelCue 久石让模板）
     var CHORDS = [
-      { bass: 73.42, notes: [146.83, 185.0, 220.0, 277.18] },
-      { bass: 61.74, notes: [123.47, 146.83, 185.0, 220.0] },
-      { bass: 49.0, notes: [98.0, 123.47, 146.83, 185.0] },
-      { bass: 55.0, notes: [110.0, 138.59, 164.81, 196.0] },
+      { bass: 73.42, notes: [146.83, 185.0, 220.0, 277.18] },   // Dmaj7
+      { bass: 55.0, notes: [110.0, 164.81, 220.0, 246.94] },    // Aadd9
+      { bass: 61.74, notes: [123.47, 146.83, 185.0, 220.0] },   // Bm7
+      { bass: 49.0, notes: [98.0, 123.47, 146.83, 185.0] },     // Gmaj7
     ];
 
     // D 大调五声音阶。A 段 4 小节 + B 段 4 小节，形成 8 小节循环。
     var MELODY = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
     var MELODY_STEPS = [
-      // A1 Dmaj7
-      0, -1, 2, -1, 4, -1, 3, -1, 2, -1, 4, -1, 5, -1, 4, 3,
-      // A2 Bm7
-      2, -1, 1, -1, 2, -1, 4, -1, 3, -1, 2, -1, 1, -1, 2, -1,
-      // A3 Gmaj7
-      4, -1, 3, -1, 2, -1, 0, -1, 2, -1, 4, -1, 5, -1, 6, 5,
-      // A4 A7
-      4, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, 4, -1, 2, -1,
-      // B1 Dmaj7：旋律抬高，节奏更舒展
-      4, -1, 5, -1, 6, -1, 5, -1, 4, -1, 3, -1, 4, -1, 5, -1,
-      // B2 Bm7
-      3, -1, 4, -1, 5, -1, 3, -1, 2, -1, 4, -1, 3, -1, 2, -1,
-      // B3 Gmaj7
-      5, -1, 6, -1, 7, -1, 6, -1, 5, -1, 4, -1, 5, -1, 6, -1,
-      // B4 A7
-      4, -1, 3, -1, 5, -1, 4, -1, 3, -1, 2, -1, 4, -1, 2, -1,
+      // A1 Dmaj7：动机（长-短-长，留白）
+      4, -1, -1, -1, 3, -1, 2, -1, 4, -1, -1, -1, -1, -1, 3, -1,
+      // A2 Aadd9：动机应答，大跳后回落
+      5, -1, -1, -1, 4, -1, 3, -1, 2, -1, -1, -1, -1, -1, -1, -1,
+      // A3 Bm7：动机第三次，变奏
+      4, -1, -1, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, -1, -1,
+      // A4 Gmaj7：收束到长音
+      2, -1, -1, -1, 0, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, -1,
+      // B1 Dmaj7：旋律抬高，弦乐进场
+      5, -1, -1, -1, 6, -1, 5, -1, 4, -1, -1, -1, -1, -1, 5, -1,
+      // B2 Aadd9
+      6, -1, -1, -1, 5, -1, 4, -1, 3, -1, -1, -1, -1, -1, -1, -1,
+      // B3 Bm7：全曲高点（约 75% 处）
+      7, -1, -1, -1, 6, -1, 5, -1, 6, -1, -1, -1, 5, -1, -1, -1,
+      // B4 Gmaj7：回落主音，无缝接回 A 段
+      4, -1, -1, -1, 3, -1, 2, -1, 0, -1, -1, -1, -1, -1, -1, -1,
     ];
 
     function clamp(value, min, max) {
@@ -4820,7 +4820,7 @@
         var delay = null;
         try {
           delay = ctx.createDelay(1.0);
-          delay.delayTime.value = 0.29;
+          delay.delayTime.value = (60 / BPM) * 0.75;
           var feedback = ctx.createGain();
           feedback.gain.value = 0.24;
           var wet = ctx.createGain();
@@ -5154,77 +5154,78 @@
         var chord = CHORDS[bar];
         this.currentBar = bar;
 
-        // 和弦铺底：每小节开始
+        // 柔和根音：每小节一记长音，不用电子鼓/重低音（grid-pop-music 规则）。
         if (inBar === 0) {
-          for (var n = 0; n < chord.notes.length; n++) {
-            this._pad(chord.notes[n], time, 3.8, n === 0 ? 0.034 : 0.022);
-          }
           this._tone({
             when: time,
             freq: chord.bass * 2,
             type: 'sine',
-            duration: 1.4,
-            gain: 0.036,
-            attack: 0.22,
+            duration: 2.2,
+            gain: 0.030,
+            attack: 0.25,
             filter: 520,
             dest: this.musicBus,
           });
         }
 
-        // 小节中点的低音脉冲，增加轻微律动，但不过度抢旋律。
-        if (inBar === 8) {
+        // 「钢琴」分解和弦伴奏：均匀流动的八分音符，全程不断。
+        if (inBar % 2 === 0) {
+          var arpIdx = [0, 1, 2, 3, 2, 1, 2, 3][inBar / 2];
           this._tone({
             when: time,
-            freq: chord.bass * 2,
-            type: 'sine',
-            duration: 0.32,
-            gain: 0.014,
-            attack: 0.01,
-            filter: 460,
+            freq: chord.notes[arpIdx] * 2,
+            type: 'triangle',
+            duration: 0.42,
+            gain: 0.009,
+            attack: 0.006,
+            filter: 2600,
             dest: this.musicBus,
           });
         }
 
-        // 轻轻的底鼓心跳，只在正拍出现，避免盖住旋律。
-        if (inBar === 0 || inBar === 8) {
-          this._tone({
-            when: time,
-            freq: 55,
-            type: 'sine',
-            duration: 0.16,
-            gain: 0.010,
-            attack: 0.008,
-            filter: 170,
-            dest: this.musicBus,
-          });
+        // B 段弦乐 pad 缓慢托底（A 段只有钢琴层）。
+        if (section === 1 && inBar === 0) {
+          for (var n = 0; n < chord.notes.length; n++) {
+            this._pad(chord.notes[n], time, 3.8, n === 0 ? 0.026 : 0.017);
+          }
         }
 
-        // B 段加入高音琶音，让 8 小节循环的第二半更有层次。
-        if (section === 1 && (inBar === 2 || inBar === 6 || inBar === 10 || inBar === 14)) {
-          var arp = [0, 2, 1, 3][Math.floor(inBar / 4) % 4];
+        // B 段高音琶音与旋律一问一答，只落在旋律休止的空隙。
+        if (section === 1 && (inBar === 6 || inBar === 14)) {
           this._tone({
             when: time,
-            freq: chord.notes[arp] * 2,
+            freq: chord.notes[3] * 4,
             type: 'sine',
-            duration: 0.34,
-            gain: 0.010,
+            duration: 0.5,
+            gain: 0.007,
             attack: 0.008,
             filter: 4200,
             dest: this.musicBus,
           });
         }
 
-        // 128 步旋律：A 段偏轻，B 段抬高并收紧时值。
+        // 旋律：音少、时值长；B 段抬高靠加厚，不靠音量。
         var index = MELODY_STEPS[step];
         if (index >= 0) {
           this._tone({
             when: time,
             freq: MELODY[index],
-            type: index % 2 === 0 ? 'sine' : 'triangle',
-            duration: section ? 0.54 : 0.64,
-            gain: section ? 0.031 : 0.034,
-            attack: 0.012,
-            filter: section ? 3000 : 2800,
+            type: 'triangle',
+            duration: 0.9,
+            gain: 0.032,
+            attack: 0.015,
+            filter: 3000,
+            dest: this.musicBus,
+          });
+          // 钢琴式泛音层
+          this._tone({
+            when: time,
+            freq: MELODY[index] * 2,
+            type: 'sine',
+            duration: 0.45,
+            gain: 0.008,
+            attack: 0.005,
+            filter: 3800,
             dest: this.musicBus,
           });
         }
