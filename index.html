@@ -1042,6 +1042,7 @@
 
         for (var attempt = 0; attempt < 3; attempt++) {
           this.board.reset();
+          this._lastOpeningColor = -1;
           rowCount = new Array(size).fill(0);
           colCount = new Array(size).fill(0);
           placed = 0;
@@ -1184,8 +1185,15 @@
           }
           if (!ok || !cells.length) continue;
 
-          var colorId = Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+          // 预置格逐格取色且相邻不同色：颜色只是装饰，不能让玩家
+          // 以为同色才能消除（整块同色会长得像三消）。
           for (var i = 0; i < cells.length; i++) {
+            var colorId =
+              Math.floor(this.rng() * CONSTANTS.COLORS.length) % CONSTANTS.COLORS.length;
+            if (colorId === this._lastOpeningColor) {
+              colorId = (colorId + 1) % CONSTANTS.COLORS.length;
+            }
+            this._lastOpeningColor = colorId;
             this.board.cells[cells[i].row][cells[i].col] = colorId;
             rowCount[cells[i].row] += 1;
             colCount[cells[i].col] += 1;
@@ -2207,7 +2215,7 @@
         ctx.font = font(600, clamp(h * 0.018, 10, 12));
         ctx.fillStyle = 'rgba(213,225,255,0.34)';
         ctx.textAlign = 'center';
-        ctx.fillText('选择模式开始游戏', w / 2, footerY);
+        ctx.fillText('填满整行或整列消除 · 颜色不影响', w / 2, footerY);
 
         if (this.socialEnabled) this._drawHomeSocialChips(profile, pressedButton);
       }
@@ -2818,7 +2826,7 @@
         if (!rows.length && !cols.length) return;
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255,201,60,0.10)';
+        ctx.fillStyle = 'rgba(255,201,60,' + (0.20 + Math.sin(this.time * 6) * 0.06) + ')';
         for (var i = 0; i < rows.length; i++) {
           var rect = this._cellRect(rows[i], 0);
           this._roundRect(rect.x - 2, rect.y - 2, board.cell * N + board.gap * (N - 1) + 4, rect.h + 4, 5);
@@ -2830,8 +2838,8 @@
           ctx.fill();
         }
 
-        ctx.strokeStyle = 'rgba(255,214,96,0.75)';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(255,224,130,0.95)';
+        ctx.lineWidth = 2.5;
         if (ctx.setLineDash) ctx.setLineDash([6, 5]);
         for (var k = 0; k < rows.length; k++) {
           var rr = this._cellRect(rows[k], 0);
@@ -3455,7 +3463,19 @@
         var ctx = this.ctx;
         var pulse = 0.65 + Math.sin(this.time * 4.2) * 0.2;
 
+        // 拖错反馈：missCount 变化后 0.35 秒内整层引导左右抖动。
+        if (tutorial.missCount !== this._tutorialMissCount) {
+          this._tutorialMissCount = tutorial.missCount;
+          this._tutorialMissAt = this.time;
+        }
+        var missElapsed = this.time - (this._tutorialMissAt || -1);
+        var shakeX =
+          missElapsed >= 0 && missElapsed < 0.35
+            ? Math.sin(missElapsed * 55) * 5 * (1 - missElapsed / 0.35)
+            : 0;
+
         ctx.save();
+        if (shakeX) ctx.translate(shakeX, 0);
         // 聚光灯：全屏压暗，挖出方块与目标两个孔
         ctx.fillStyle = 'rgba(3,7,13,0.68)';
         ctx.beginPath();
@@ -3470,27 +3490,31 @@
         );
         ctx.fill('evenodd');
 
-        // 目标行提示（第 2 步补底行）
-        if (tutorial.step === 2) {
-          var rowFirst = this._cellRect(9, 0);
-          var rowLast = this._cellRect(9, CONSTANTS.BOARD_SIZE - 1);
+        // 目标整行/整列提示（教程第 2、3 步）：整行整列一起亮，
+        // 让玩家看到是「填满整行/列」消除，与颜色无关。
+        var hlRow = tutorial.highlightRow;
+        var hlCol = tutorial.highlightCol;
+        if (hlRow != null || hlCol != null) {
           for (var c = 0; c < CONSTANTS.BOARD_SIZE; c++) {
-            var rowRect = this._cellRect(9, c);
-            this._roundRect(rowRect.x, rowRect.y, rowRect.w, rowRect.h, Math.max(3, rowRect.w * 0.2));
+            var hlRect = hlRow != null ? this._cellRect(hlRow, c) : this._cellRect(c, hlCol);
+            this._roundRect(hlRect.x, hlRect.y, hlRect.w, hlRect.h, Math.max(3, hlRect.w * 0.2));
             ctx.fillStyle = 'rgba(255,201,60,' + (0.14 + pulse * 0.06) + ')';
             ctx.fill();
             ctx.strokeStyle = 'rgba(255,214,110,0.24)';
             ctx.lineWidth = 1;
             ctx.stroke();
           }
-          var rowW = rowLast.x + rowLast.w - rowFirst.x;
-          var rowBounds = this._tutorialSafeRect({
-            x: rowFirst.x - 1,
-            y: rowFirst.y - 1,
-            w: rowW + 2,
-            h: rowFirst.h + 2,
+          var hlFirst = hlRow != null ? this._cellRect(hlRow, 0) : this._cellRect(0, hlCol);
+          var hlLast = hlRow != null
+            ? this._cellRect(hlRow, CONSTANTS.BOARD_SIZE - 1)
+            : this._cellRect(CONSTANTS.BOARD_SIZE - 1, hlCol);
+          var hlBounds = this._tutorialSafeRect({
+            x: hlFirst.x - 1,
+            y: hlFirst.y - 1,
+            w: hlLast.x + hlLast.w - hlFirst.x + 2,
+            h: hlLast.y + hlLast.h - hlFirst.y + 2,
           }, board);
-          this._roundRect(rowBounds.x, rowBounds.y, rowBounds.w, rowBounds.h, 5);
+          this._roundRect(hlBounds.x, hlBounds.y, hlBounds.w, hlBounds.h, 5);
           ctx.strokeStyle = 'rgba(255,214,110,' + (0.48 + pulse * 0.25) + ')';
           ctx.lineWidth = 2;
           if (ctx.setLineDash) ctx.setLineDash([6, 5]);
@@ -3726,7 +3750,7 @@
         }
 
         // 步骤进度点，让玩家知道还有多少步。
-        var total = 5;
+        var total = tutorial.total || 6;
         var dotGap = 9;
         var dotR = 2.3;
         var dotsX = card.x + 24;
@@ -6674,10 +6698,15 @@
           game.tutorial.active &&
           (preview.row !== game.tutorial.row || preview.col !== game.tutorial.col)
         ) {
+          // 教程里放错位置：抖动反馈，别让方块静默弹回。
+          game.tutorial.missCount = (game.tutorial.missCount || 0) + 1;
           game.drag = null;
           return;
         }
         placeAndNotify(game, drag.index, preview.row, preview.col, drag.fromSpare);
+      } else if (game.tutorial && game.tutorial.active && game.tutorial.kind !== 'info') {
+        // 教程里松手没落到目标（包括存备用格那步拖偏）：同样给反馈。
+        game.tutorial.missCount = (game.tutorial.missCount || 0) + 1;
       }
       game.drag = null;
     }
@@ -6828,15 +6857,17 @@
     }
 
     /**
-     * 脚本化首关局面：
-     * 第 1 步拖动 3 连块；第 2 步拖动单格补满底行，直接看到一次消除。
+     * 脚本化首关局面（6 步）：
+     * 拖放 → 多色整行消除 → 多色整列消除 → 存备用格 → 取回 → 结束条件。
+     * 第 2、3 步的底行/左列故意五颜六色，点破「颜色不用一样」，
+     * 避免玩家把本游戏误解成同色消除。
      */
     function setupTutorial(game) {
       var state = game.state;
       state._tutorialCampaignTarget = state.campaignTarget;
       state.campaignTarget = 0;
       state.board.reset();
-      for (var c = 0; c < 9; c++) state.board.cells[9][c] = 4;
+      for (var c = 0; c < 9; c++) state.board.cells[9][c] = c % 9;
       state.board._recount();
       state.score = 0;
       state.combo = 0;
@@ -6857,7 +6888,9 @@
         pieceIndex: 0,
         row: 6,
         col: 3,
-        title: '第 1/5 步 · 拖动方块',
+        total: 6,
+        missCount: 0,
+        title: '第 1/6 步 · 拖动方块',
         lines: ['按住发光的方块，拖到棋盘半透明影子上，松手。'],
       };
     }
@@ -6887,15 +6920,42 @@
           active: true,
           kind: 'drag',
           step: 2,
+          total: 6,
+          missCount: 0,
           pieceIndex: 1,
           row: 9,
           col: 9,
-          title: '第 2/5 步 · 填满整行',
-          lines: ['把单格方块拖到右下角影子处，补满底行就会消除。'],
+          highlightRow: 9,
+          title: '第 2/6 步 · 填满整行',
+          lines: ['颜色不用一样！把单格拖到右下角，', '填满一整行就会消除。'],
         };
         return;
       }
       if (tutorial.step === 2) {
+        // 左列同样五颜六色，教「整列也能消」。
+        for (var r = 0; r < 9; r++) game.state.board.cells[r][0] = (r + 3) % 9;
+        game.state.board._recount();
+        game.state.tray = [
+          new PieceModule.Piece('tutorial-dot-col', [[1]], 0),
+          null,
+          null,
+        ];
+        game.tutorial = {
+          active: true,
+          kind: 'drag',
+          step: 3,
+          total: 6,
+          missCount: 0,
+          pieceIndex: 0,
+          row: 9,
+          col: 0,
+          highlightCol: 0,
+          title: '第 3/6 步 · 填满整列',
+          lines: ['整列也一样，颜色不用相同，', '把单格拖到左下角补满整列。'],
+        };
+        return;
+      }
+      if (tutorial.step === 3) {
         game.state.tray = [
           new PieceModule.Piece('tutorial-spare', [[1, 1], [1, 1]], 2),
           null,
@@ -6905,35 +6965,41 @@
         game.tutorial = {
           active: true,
           kind: 'stash',
-          step: 3,
-          pieceIndex: 0,
-          title: '第 3/5 步 · 备用格',
-          lines: ['把方块拖到右侧「备用」格，', '暂时放不下的方块可以先存起来。'],
-        };
-        return;
-      }
-      if (tutorial.step === 3) {
-        game.tutorial = {
-          active: true,
-          kind: 'retrieve',
           step: 4,
-          pieceIndex: -1,
-          row: 3,
-          col: 3,
-          title: '第 4/5 步 · 取回方块',
-          lines: ['备用格里的方块可以拖回棋盘，', '把它放进棋盘上的虚线框。'],
+          total: 6,
+          missCount: 0,
+          pieceIndex: 0,
+          title: '第 4/6 步 · 备用格',
+          lines: ['把方块拖到右侧「备用」格，', '暂时放不下的方块可以先存起来。'],
         };
         return;
       }
       if (tutorial.step === 4) {
         game.tutorial = {
           active: true,
-          kind: 'info',
+          kind: 'retrieve',
           step: 5,
-          title: '连击加分',
+          total: 6,
+          missCount: 0,
+          pieceIndex: -1,
+          row: 3,
+          col: 3,
+          title: '第 5/6 步 · 取回方块',
+          lines: ['备用格里的方块可以拖回棋盘，', '把它放进棋盘上的虚线框。'],
+        };
+        return;
+      }
+      if (tutorial.step === 5) {
+        game.tutorial = {
+          active: true,
+          kind: 'info',
+          step: 6,
+          total: 6,
+          missCount: 0,
+          title: '没地方放就结束',
           lines: [
-            '连续消除会叠加倍率，一次消多行分数更高。',
-            '点击「开始游戏」进入新的随机棋盘。',
+            '方块都放不下时游戏结束；',
+            '连续消除有连击倍率。点开始进入新棋盘。',
           ],
         };
         return;
