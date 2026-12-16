@@ -3345,8 +3345,8 @@
         if (burstCells.length) {
           this.clearPops.push({
             cells: burstCells,
-            life: 0.55,
-            duration: 0.55,
+            life: 0.7,
+            duration: 0.7,
             bright: (result.combo || 0) >= 2,
           });
           if (this.clearPops.length > 4) this.clearPops.shift();
@@ -3852,43 +3852,106 @@
       }
 
       _drawClearPops() {
-        // 巧克力融化：整格变软下沉、横向摊开，底部滴下巧克力滴后消失。
+        // 巧克力融化 v2：边缘先软化下垂 → 整体塌陷成液池 → 拉丝滴落。
         var ctx = this.ctx;
         for (var i = 0; i < this.clearPops.length; i++) {
           var pop = this.clearPops[i];
           var t = 1 - pop.life / pop.duration;
-          var ease = t * t * (3 - 2 * t);
-          var alpha = clamp(1 - Math.pow(t, 2.2), 0, 1);
+          var alpha = clamp(1 - Math.pow(t, 2.6), 0, 1);
+          // 同行液池：融化的巧克力在底部连成一片
+          var rows = {};
           for (var j = 0; j < pop.cells.length; j++) {
-            var cell = pop.cells[j];
-            var rect = this._cellRect(cell.row, cell.col);
-            var color = colorFor(cell.colorId);
+            var c0 = pop.cells[j];
+            if (!rows[c0.row]) rows[c0.row] = [];
+            rows[c0.row].push(c0);
+          }
+          for (var rowKey in rows) {
+            var rowCells = rows[rowKey];
+            if (rowCells.length < 3 || t < 0.3) continue;
+            var first = this._cellRect(rowCells[0].row, Math.min.apply(null, rowCells.map(function (c) { return c.col; })));
+            var last = this._cellRect(rowCells[0].row, Math.max.apply(null, rowCells.map(function (c) { return c.col; })));
+            var poolT = (t - 0.3) / 0.7;
             ctx.save();
-            ctx.translate(
-              rect.x + rect.w / 2,
-              rect.y + rect.h / 2 + rect.h * 0.36 * ease
+            ctx.globalAlpha = alpha * 0.85;
+            ctx.fillStyle = colorFor(rowCells[0].colorId).dark;
+            ctx.beginPath();
+            ctx.ellipse(
+              (first.x + last.x + last.w) / 2,
+              first.y + first.h * (0.94 + poolT * 0.10),
+              (last.x + last.w - first.x) / 2 * (0.7 + poolT * 0.35),
+              first.h * (0.06 + poolT * 0.10),
+              0, 0, Math.PI * 2
             );
-            ctx.scale(1 + 0.22 * ease, Math.max(0.12, 1 - 0.78 * ease));
-            this._drawBlock(-rect.w / 2, -rect.h / 2, rect.w, cell.colorId, alpha);
-            // 融化后的湿亮光泽
-            ctx.globalAlpha = alpha * 0.35 * ease;
-            this._roundRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h, Math.max(3, rect.w * 0.2));
-            ctx.fillStyle = '#FFFFFF';
             ctx.fill();
             ctx.restore();
-            // 滴落的巧克力滴
-            if (t > 0.25) {
-              var dripT = (t - 0.25) / 0.75;
+          }
+          for (var k = 0; k < pop.cells.length; k++) {
+            var cell = pop.cells[k];
+            var rect = this._cellRect(cell.row, cell.col);
+            var color = colorFor(cell.colorId);
+            var w = rect.w, h = rect.h;
+            var sag = Math.min(1, t / 0.35);              // 软化阶段
+            var collapse = Math.max(0, (t - 0.25) / 0.75); // 塌陷阶段
+            var ce = collapse * collapse * (3 - 2 * collapse);
+            var bodyH = h * (1 - 0.82 * ce);
+            var bodyW = w * (1 + 0.30 * ce);
+            var baseY = rect.y + h;                        // 底部贴地
+            var topY = baseY - bodyH;
+            var cx = rect.x + w / 2;
+            var wob = Math.sin((cell.col * 2.3 + cell.row) * 1.7) * w * 0.03;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            // 主体：顶部下垂的液态轮廓（贝塞尔），两侧外鼓
+            var grad = ctx.createLinearGradient(0, topY, 0, baseY);
+            grad.addColorStop(0, color.light);
+            grad.addColorStop(0.45, color.base);
+            grad.addColorStop(1, color.dark);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            var r0 = Math.min(w * 0.2, bodyH * 0.45);
+            ctx.moveTo(cx - bodyW / 2, baseY);
+            ctx.lineTo(cx - bodyW / 2, topY + r0);
+            ctx.quadraticCurveTo(cx - bodyW / 2, topY, cx - bodyW / 4, topY + h * 0.10 * sag + wob);
+            ctx.quadraticCurveTo(cx, topY + h * (0.16 * sag + 0.10 * ce), cx + bodyW / 4, topY + h * 0.08 * sag - wob);
+            ctx.quadraticCurveTo(cx + bodyW / 2, topY, cx + bodyW / 2, topY + r0);
+            ctx.lineTo(cx + bodyW / 2, baseY);
+            ctx.closePath();
+            ctx.fill();
+            // 湿亮高光带：融化越深越亮
+            ctx.globalAlpha = alpha * (0.12 + 0.30 * t);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.ellipse(cx - bodyW * 0.18, topY + bodyH * 0.30, bodyW * 0.20, Math.max(1.5, bodyH * 0.16), -0.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            // 拉丝滴：先拉长变细，断开后加速下落
+            if (t > 0.35) {
+              var dripT = (t - 0.35) / 0.65;
               ctx.save();
-              ctx.globalAlpha = alpha * 0.9;
+              ctx.globalAlpha = alpha * 0.95;
               ctx.fillStyle = color.dark;
               for (var d = 0; d < 2; d++) {
-                var dx = rect.x + rect.w * (0.3 + d * 0.4 + ((cell.col + d) % 3) * 0.05);
-                var dy = rect.y + rect.h * (0.72 + dripT * 0.55);
-                var dr = rect.w * (0.05 + dripT * 0.05) * (1 - dripT * 0.4);
-                ctx.beginPath();
-                ctx.ellipse(dx, dy, dr * 0.75, dr * 1.25, 0, 0, Math.PI * 2);
-                ctx.fill();
+                var dx = rect.x + w * (0.32 + d * 0.36 + ((cell.col + d) % 3) * 0.04);
+                if (dripT < 0.55) {
+                  var stretch = dripT / 0.55;
+                  var neckW = w * 0.045 * (1 - stretch * 0.6);
+                  var tipY = baseY + h * 0.38 * stretch * stretch;
+                  ctx.beginPath();
+                  ctx.moveTo(dx - neckW, baseY - 1);
+                  ctx.quadraticCurveTo(dx - neckW * 0.4, (baseY + tipY) / 2, dx, tipY);
+                  ctx.quadraticCurveTo(dx + neckW * 0.4, (baseY + tipY) / 2, dx + neckW, baseY - 1);
+                  ctx.closePath();
+                  ctx.fill();
+                  ctx.beginPath();
+                  ctx.ellipse(dx, tipY, w * 0.045, w * 0.06, 0, 0, Math.PI * 2);
+                  ctx.fill();
+                } else {
+                  var fall = (dripT - 0.55) / 0.45;
+                  var fy = baseY + h * (0.38 + fall * fall * 0.9);
+                  ctx.beginPath();
+                  ctx.ellipse(dx, fy, w * 0.04, w * 0.065, 0, 0, Math.PI * 2);
+                  ctx.fill();
+                }
               }
               ctx.restore();
             }
@@ -4703,37 +4766,29 @@
     'use strict';
 
     var AudioContextClass = root.AudioContext || root.webkitAudioContext;
-    var BPM = 92;
+    var BPM = 88;
     var STEP_DURATION = 60 / BPM / 4; // 十六分音符
     var STEP_COUNT = 128;
 
-    // I–V–vi–IV 四和弦极简循环（grid-pop-music 规则，提炼自 ReelCue 久石让模板）
+    // I–vi–IV–V：Dmaj7 / Bm7 / Gmaj7 / A7
     var CHORDS = [
-      { bass: 73.42, notes: [146.83, 185.0, 220.0, 277.18] },   // Dmaj7
-      { bass: 55.0, notes: [110.0, 164.81, 220.0, 246.94] },    // Aadd9
-      { bass: 61.74, notes: [123.47, 146.83, 185.0, 220.0] },   // Bm7
-      { bass: 49.0, notes: [98.0, 123.47, 146.83, 185.0] },     // Gmaj7
+      { bass: 73.42, notes: [146.83, 185.0, 220.0, 277.18] },
+      { bass: 61.74, notes: [123.47, 146.83, 185.0, 220.0] },
+      { bass: 49.0, notes: [98.0, 123.47, 146.83, 185.0] },
+      { bass: 55.0, notes: [110.0, 138.59, 164.81, 196.0] },
     ];
 
     // D 大调五声音阶。A 段 4 小节 + B 段 4 小节，形成 8 小节循环。
     var MELODY = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
     var MELODY_STEPS = [
-      // A1 Dmaj7：动机（长-短-长，留白）
-      4, -1, -1, -1, 3, -1, 2, -1, 4, -1, -1, -1, -1, -1, 3, -1,
-      // A2 Aadd9：动机应答，大跳后回落
-      5, -1, -1, -1, 4, -1, 3, -1, 2, -1, -1, -1, -1, -1, -1, -1,
-      // A3 Bm7：动机第三次，变奏
-      4, -1, -1, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, -1, -1,
-      // A4 Gmaj7：收束到长音
-      2, -1, -1, -1, 0, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, -1,
-      // B1 Dmaj7：旋律抬高，弦乐进场
-      5, -1, -1, -1, 6, -1, 5, -1, 4, -1, -1, -1, -1, -1, 5, -1,
-      // B2 Aadd9
-      6, -1, -1, -1, 5, -1, 4, -1, 3, -1, -1, -1, -1, -1, -1, -1,
-      // B3 Bm7：全曲高点（约 75% 处）
-      7, -1, -1, -1, 6, -1, 5, -1, 6, -1, -1, -1, 5, -1, -1, -1,
-      // B4 Gmaj7：回落主音，无缝接回 A 段
-      4, -1, -1, -1, 3, -1, 2, -1, 0, -1, -1, -1, -1, -1, -1, -1,
+      0, -1, 2, -1, 4, -1, 3, -1, 2, -1, 4, -1, 5, -1, 4, 3,
+      2, -1, 1, -1, 2, -1, 4, -1, 3, -1, 2, -1, 1, -1, 2, -1,
+      4, -1, 3, -1, 2, -1, 0, -1, 2, -1, 4, -1, 5, -1, 6, 5,
+      4, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1, 4, -1, 2, -1,
+      4, -1, 5, -1, 6, -1, 5, -1, 4, -1, 3, -1, 4, -1, 5, -1,
+      3, -1, 4, -1, 5, -1, 3, -1, 2, -1, 4, -1, 2, -1, 3, -1,
+      5, -1, 6, -1, 7, -1, 6, -1, 5, -1, 4, -1, 5, -1, 6, -1,
+      4, -1, 3, -1, 5, -1, 4, -1, 3, -1, 2, -1, 4, -1, 2, -1,
     ];
 
     function clamp(value, min, max) {
@@ -5220,7 +5275,7 @@
             freq: chord.notes[arpIdx] * 2,
             type: 'triangle',
             duration: 0.42,
-            gain: 0.009,
+            gain: 0.006,
             attack: 0.006,
             filter: 2600,
             dest: this.musicBus,
@@ -5234,29 +5289,15 @@
           }
         }
 
-        // B 段高音琶音与旋律一问一答，只落在旋律休止的空隙。
-        if (section === 1 && (inBar === 6 || inBar === 14)) {
-          this._tone({
-            when: time,
-            freq: chord.notes[3] * 4,
-            type: 'sine',
-            duration: 0.5,
-            gain: 0.007,
-            attack: 0.008,
-            filter: 4200,
-            dest: this.musicBus,
-          });
-        }
-
         // 旋律：音少、时值长；B 段抬高靠加厚，不靠音量。
         var index = MELODY_STEPS[step];
         if (index >= 0) {
           this._tone({
             when: time,
             freq: MELODY[index],
-            type: 'triangle',
-            duration: 0.9,
-            gain: 0.032,
+            type: index % 2 === 0 ? 'sine' : 'triangle',
+            duration: 0.64,
+            gain: 0.034,
             attack: 0.015,
             filter: 3000,
             dest: this.musicBus,
