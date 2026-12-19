@@ -355,15 +355,15 @@
     // 格子色板。Board 只存 colorId，渲染层负责把它变成渐变和光效。
     // 巧克力口味色板：黑巧/牛奶/白巧/草莓/抹茶/焦糖/咖啡/薄荷/红宝石
     var COLORS = Object.freeze([
-      { name: 'dark-choco', base: '#6B3F26', light: '#9A6540', dark: '#42240F', glow: 'rgba(107,63,38,.45)' },
-      { name: 'milk-choco', base: '#B07B4F', light: '#D8AB7C', dark: '#7E5230', glow: 'rgba(176,123,79,.45)' },
-      { name: 'white-choco', base: '#F0DFC2', light: '#FFF6E3', dark: '#CDB088', glow: 'rgba(240,223,194,.45)' },
-      { name: 'strawberry', base: '#E58AA5', light: '#F6BDD0', dark: '#B85C7C', glow: 'rgba(229,138,165,.45)' },
-      { name: 'matcha', base: '#93B06E', light: '#BED69B', dark: '#67824A', glow: 'rgba(147,176,110,.45)' },
-      { name: 'caramel', base: '#D29A45', light: '#EDC27E', dark: '#9C6C26', glow: 'rgba(210,154,69,.45)' },
-      { name: 'coffee', base: '#7A5138', light: '#A67B58', dark: '#4E2F1D', glow: 'rgba(122,81,56,.45)' },
-      { name: 'mint-choco', base: '#7FBF9E', light: '#B4E3C9', dark: '#4F9271', glow: 'rgba(127,191,158,.45)' },
-      { name: 'ruby', base: '#C25E7E', light: '#E39AB2', dark: '#8E3A56', glow: 'rgba(194,94,126,.45)' },
+      { name: 'milk-choco', base: '#8A5A36', light: '#B07F52', dark: '#5E3A20', glow: 'rgba(138,90,54,.45)' },
+      { name: 'strawberry-milk', base: '#E8A7B8', light: '#F7CBD6', dark: '#C47E93', glow: 'rgba(232,167,184,.45)' },
+      { name: 'matcha-choco', base: '#A8BE8A', light: '#C9D9AC', dark: '#7E9663', glow: 'rgba(168,190,138,.45)' },
+      { name: 'milk-deep', base: '#74482A', light: '#9A6A44', dark: '#4A2B15', glow: 'rgba(116,72,42,.45)' },
+      { name: 'white-choco', base: '#EFE0C4', light: '#FFF6E0', dark: '#CBB28A', glow: 'rgba(239,224,196,.45)' },
+      { name: 'caramel-choco', base: '#D9A05B', light: '#EDC088', dark: '#AC7738', glow: 'rgba(217,160,91,.45)' },
+      { name: 'milk-soft', base: '#9C6B43', light: '#C08F61', dark: '#6B4525', glow: 'rgba(156,107,67,.45)' },
+      { name: 'strawberry-cream', base: '#EFC0CB', light: '#FADEE5', dark: '#CD97A6', glow: 'rgba(239,192,203,.45)' },
+      { name: 'matcha-cream', base: '#BCCB9E', light: '#DCE7C4', dark: '#92A878', glow: 'rgba(188,203,158,.45)' },
     ]);
 
     /**
@@ -2098,15 +2098,15 @@
         var w = this.width;
         var h = this.height;
         var bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#07111F');
-        bg.addColorStop(0.52, '#0A1729');
-        bg.addColorStop(1, '#060D18');
+        bg.addColorStop(0, '#2E1D12');
+        bg.addColorStop(0.52, '#241609');
+        bg.addColorStop(1, '#180E05');
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, w, h);
 
-        this._radialGlow(w * 0.12, h * 0.18, w * 0.74, 'rgba(57,120,255,0.13)');
-        this._radialGlow(w * 0.92, h * 0.64, w * 0.7, 'rgba(255,107,107,0.08)');
-        this._radialGlow(w * 0.45, h * 1.02, w * 0.9, 'rgba(46,216,182,0.06)');
+        this._radialGlow(w * 0.12, h * 0.18, w * 0.74, 'rgba(255,190,110,0.12)');
+        this._radialGlow(w * 0.92, h * 0.64, w * 0.7, 'rgba(220,140,80,0.08)');
+        this._radialGlow(w * 0.45, h * 1.02, w * 0.9, 'rgba(255,220,160,0.06)');
 
         // 细点阵纹理
         ctx.save();
@@ -2216,7 +2216,7 @@
         ctx.font = font(600, clamp(h * 0.018, 10, 12));
         ctx.fillStyle = 'rgba(213,225,255,0.34)';
         ctx.textAlign = 'center';
-        ctx.fillText('填满整行或整列消除 · 颜色不影响', w / 2, footerY);
+        ctx.fillText('填满整行或整列，巧克力就会融化 · 口味不影响', w / 2, footerY);
 
         if (this.socialEnabled) this._drawHomeSocialChips(profile, pressedButton);
       }
@@ -2716,7 +2716,7 @@
               var x = c * (board.cell + board.gap);
               var y = r * (board.cell + board.gap);
               this._roundRect(x, y, board.cell, board.cell, Math.max(3, board.cell * 0.26));
-              ctx.fillStyle = 'rgba(255,255,255,0.042)';
+              ctx.fillStyle = 'rgba(245,225,195,0.10)';
               ctx.fill();
               if (board.cell > 17) {
                 ctx.strokeStyle = 'rgba(255,255,255,0.028)';
@@ -2742,8 +2742,8 @@
         ctx.save();
         this._roundRect(board.x, board.y, size, size, clamp(size * 0.045, 12, 26));
         var frame = ctx.createLinearGradient(board.x, board.y, board.x, board.y + size);
-        frame.addColorStop(0, '#14223A');
-        frame.addColorStop(1, '#0C1628');
+        frame.addColorStop(0, '#5C3D24');
+        frame.addColorStop(1, '#3E2817');
         ctx.fillStyle = frame;
         ctx.shadowColor = 'rgba(0,0,0,0.45)';
         ctx.shadowBlur = Math.min(32, size * 0.07);
@@ -2769,7 +2769,7 @@
               if (state.board.cells[r][c] !== -1) continue;
               var pos = this._cellRect(r, c);
               this._roundRect(pos.x, pos.y, pos.w, pos.h, Math.max(3, board.cell * 0.26));
-              ctx.fillStyle = 'rgba(255,255,255,0.042)';
+              ctx.fillStyle = 'rgba(245,225,195,0.10)';
               ctx.fill();
               if (board.cell > 17) {
                 ctx.strokeStyle = 'rgba(255,255,255,0.028)';
@@ -3061,19 +3061,28 @@
         if (!this.layout || !piece) return null;
         var slot = this.layout.traySlots[index];
         if (!slot) return null;
+        var isSpare = index === this.layout.traySlots.length - 1;
         var maxW = slot.w - Math.min(18, slot.w * 0.12);
-        var maxH = slot.h - Math.min(18, slot.h * 0.12);
+        // 备用格顶部留出「备用」标签的位置，方块缩小形态存放，拖出后恢复棋盘尺寸。
+        var labelH = isSpare ? clamp(slot.h * 0.16, 12, 18) : 0;
+        var maxH = slot.h - labelH - Math.min(14, slot.h * 0.10);
+        var gapOf = function (c) { return Math.max(1, c * 0.08); };
         var cell = Math.min(
           maxW / piece.width,
           maxH / piece.height,
-          this.layout.board.cell * 0.92
+          this.layout.board.cell * (isSpare ? 0.66 : 0.92)
         );
+        // 把格间间隙算进总尺寸，避免高方块溢出槽位。
+        while (cell > 5 && (piece.width * cell + (piece.width - 1) * gapOf(cell) > maxW ||
+               piece.height * cell + (piece.height - 1) * gapOf(cell) > maxH)) {
+          cell -= 0.5;
+        }
         cell = Math.max(5, cell);
-        var w = piece.width * cell;
-        var h = piece.height * cell;
+        var w = piece.width * cell + (piece.width - 1) * gapOf(cell);
+        var h = piece.height * cell + (piece.height - 1) * gapOf(cell);
         return {
           x: slot.x + (slot.w - w) / 2,
-          y: slot.y + (slot.h - h) / 2,
+          y: slot.y + labelH + (slot.h - labelH - h) / 2,
           w: w,
           h: h,
           cell: cell,
@@ -3261,6 +3270,20 @@
           ctx.fill();
         }
 
+        // 中央凹槽压纹：浅菱形凹槽，像巧克力排上的一格。
+        if (size > 14) {
+          var gx = x + size / 2, gy = y + (size - bottom) / 2, gr = size * 0.20;
+          ctx.lineWidth = Math.max(0.8, size * 0.035);
+          ctx.strokeStyle = 'rgba(0,0,0,0.20)';
+          ctx.beginPath();
+          ctx.moveTo(gx - gr, gy); ctx.lineTo(gx, gy - gr); ctx.lineTo(gx + gr, gy);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,240,215,0.28)';
+          ctx.beginPath();
+          ctx.moveTo(gx + gr, gy); ctx.lineTo(gx, gy + gr); ctx.lineTo(gx - gr, gy);
+          ctx.stroke();
+        }
+
         // 巧克力块斜面：内嵌台面，上/左亮边、下/右暗边，像板巧的一格。
         var inset = size * 0.16;
         this._roundRect(x + inset, y + inset, size - inset * 2, size - inset * 2 - bottom, Math.max(2, radius * 0.55));
@@ -3303,7 +3326,7 @@
        * 粒子 / 飘分 / 连击
        * ============================================================ */
 
-      addPlacementEffect(result) {
+      addPlacementEffect(result, boardCells) {
         if (!this.layout || !result || !result.ok) return;
         var now = this.time;
         var board = this.layout.board;
@@ -3345,45 +3368,17 @@
         if (burstCells.length) {
           this.clearPops.push({
             cells: burstCells,
-            life: 0.7,
-            duration: 0.7,
+            fullRows: result.fullRows.slice(),
+            fullCols: result.fullCols.slice(),
+            board: boardCells ? boardCells.map(function (row) { return row.slice(); }) : null,
+            life: 0.9,
+            duration: 0.9,
             bright: (result.combo || 0) >= 2,
           });
           if (this.clearPops.length > 4) this.clearPops.shift();
         }
 
-        // 粒子：普通消除少量，连击更多、更亮。
-        var comboBoost = (result.combo || 0) >= 2;
-        var maxParticles = comboBoost ? 180 : 120;
-        var perCell = comboBoost ? 3 : 2;
-        for (var k = 0; k < result.removedCells.length; k++) {
-          var removed = result.removedCells[k];
-          if (removed.colorId < 0) continue;
-          var rect = this._cellRect(removed.row, removed.col);
-          var count = this.particles.length > maxParticles - perCell ? 1 : perCell;
-          for (var p = 0; p < count; p++) {
-            if (this.particles.length >= maxParticles) break;
-            var color = colorFor(removed.colorId);
-            this.particles.push({
-              x: rect.x + rect.w * (0.3 + Math.random() * 0.4),
-              y: rect.y + rect.h * (0.3 + Math.random() * 0.4),
-              vx: (Math.random() - 0.5) * 70,
-              vy: 30 + Math.random() * 90,
-              size: Math.max(2, rect.w * (0.10 + Math.random() * 0.14) * (comboBoost ? 1.16 : 1)),
-              color: comboBoost
-                ? (Math.random() > 0.35 ? '#FFFFFF' : color.light)
-                : (Math.random() > 0.45 ? color.base : color.light),
-              bright: comboBoost,
-              life: 0.55 + Math.random() * 0.45,
-              maxLife: 1,
-              rot: Math.random() * Math.PI,
-              spin: (Math.random() - 0.5) * 14,
-            });
-          }
-        }
-        for (p = 0; p < this.particles.length; p++) {
-          this.particles[p].maxLife = Math.max(this.particles[p].maxLife, this.particles[p].life);
-        }
+        // 融化消除不喷粒子，只靠液态塌陷与滴落表现。
 
         // 飘分位置：消除区域中心
         var sumX = 0;
@@ -3885,8 +3880,18 @@
             ctx.fill();
             ctx.restore();
           }
+          var elapsed = pop.duration - pop.life;
           for (var k = 0; k < pop.cells.length; k++) {
             var cell = pop.cells[k];
+            var inRow = pop.fullRows && pop.fullRows.indexOf(cell.row) >= 0;
+            var delay = (inRow ? cell.col : cell.row) * 0.025;
+            var t = clamp((elapsed - delay) / 0.48, 0, 1);
+            var alpha = clamp(1 - Math.pow(t, 2.6), 0, 1);
+            if (t <= 0) {
+              var preRect = this._cellRect(cell.row, cell.col);
+              this._drawBlock(preRect.x, preRect.y, preRect.w, cell.colorId, 1);
+              continue;
+            }
             var rect = this._cellRect(cell.row, cell.col);
             var color = colorFor(cell.colorId);
             var w = rect.w, h = rect.h;
@@ -3894,7 +3899,7 @@
             var collapse = Math.max(0, (t - 0.25) / 0.75); // 塌陷阶段
             var ce = collapse * collapse * (3 - 2 * collapse);
             var bodyH = h * (1 - 0.82 * ce);
-            var bodyW = w * (1 + 0.30 * ce);
+            var bodyW = w * (1 + 0.10 * Math.sin(Math.min(1, t / 0.4) * Math.PI) + 0.30 * ce);
             var baseY = rect.y + h;                        // 底部贴地
             var topY = baseY - bodyH;
             var cx = rect.x + w / 2;
@@ -3924,34 +3929,76 @@
             ctx.ellipse(cx - bodyW * 0.18, topY + bodyH * 0.30, bodyW * 0.20, Math.max(1.5, bodyH * 0.16), -0.4, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
-            // 拉丝滴：先拉长变细，断开后加速下落
-            if (t > 0.35) {
-              var dripT = (t - 0.35) / 0.65;
+            if (t > 0.7) {
               ctx.save();
-              ctx.globalAlpha = alpha * 0.95;
+              ctx.globalAlpha = 0.35 * (1 - (t - 0.7) / 0.3);
+              ctx.fillStyle = '#3A2113';
+              ctx.beginPath();
+              ctx.ellipse(cx, baseY - h * 0.05, bodyW * 0.52, h * 0.09, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+            // 往下流：2-3 条粗细不一的巧克力丝滴到落点，摊成有体积的一滩。
+            if (t > 0.22) {
+              var removedSet = {};
+              for (var rs = 0; rs < pop.cells.length; rs++) removedSet[pop.cells[rs].row + ':' + pop.cells[rs].col] = 1;
+              var landRow = 10;
+              for (var lr = cell.row + 1; lr < 10; lr++) {
+                if (pop.board && pop.board[lr][cell.col] >= 0 && !removedSet[lr + ':' + cell.col]) { landRow = lr; break; }
+              }
+              var landRect = landRow < 10 ? this._cellRect(landRow, cell.col) : null;
+              var landY = landRect ? landRect.y + 2 : rect.y + (10 - cell.row) * (h + this.layout.board.gap);
+              var flowT = clamp((t - 0.22) / 0.38, 0, 1);
+              var puddleT = clamp((t - 0.42) / 0.33, 0, 1);
+              var fadeT = t > 0.78 ? 1 - (t - 0.78) / 0.22 : 1;
+              ctx.save();
               ctx.fillStyle = color.dark;
-              for (var d = 0; d < 2; d++) {
-                var dx = rect.x + w * (0.32 + d * 0.36 + ((cell.col + d) % 3) * 0.04);
-                if (dripT < 0.55) {
-                  var stretch = dripT / 0.55;
-                  var neckW = w * 0.045 * (1 - stretch * 0.6);
-                  var tipY = baseY + h * 0.38 * stretch * stretch;
-                  ctx.beginPath();
-                  ctx.moveTo(dx - neckW, baseY - 1);
-                  ctx.quadraticCurveTo(dx - neckW * 0.4, (baseY + tipY) / 2, dx, tipY);
-                  ctx.quadraticCurveTo(dx + neckW * 0.4, (baseY + tipY) / 2, dx + neckW, baseY - 1);
-                  ctx.closePath();
-                  ctx.fill();
-                  ctx.beginPath();
-                  ctx.ellipse(dx, tipY, w * 0.045, w * 0.06, 0, 0, Math.PI * 2);
-                  ctx.fill();
-                } else {
-                  var fall = (dripT - 0.55) / 0.45;
-                  var fy = baseY + h * (0.38 + fall * fall * 0.9);
-                  ctx.beginPath();
-                  ctx.ellipse(dx, fy, w * 0.04, w * 0.065, 0, 0, Math.PI * 2);
-                  ctx.fill();
-                }
+              for (var d = 0; d < 3; d++) {
+                var dx = rect.x + w * (0.28 + d * 0.22 + ((cell.col + d * 2) % 3) * 0.03);
+                var streamW = w * (0.055 - d * 0.012) * (1 - flowT * 0.35);
+                var tipY = baseY + (landY - baseY) * flowT * flowT;
+                if (tipY <= baseY + 2) continue;
+                ctx.globalAlpha = alpha * 0.92 * fadeT;
+                ctx.beginPath();
+                ctx.moveTo(dx - streamW, baseY - h * 0.08);
+                ctx.quadraticCurveTo(dx - streamW * 0.35, (baseY + tipY) / 2, dx, tipY);
+                ctx.quadraticCurveTo(dx + streamW * 0.35, (baseY + tipY) / 2, dx + streamW, baseY - h * 0.08);
+                ctx.closePath();
+                ctx.fill();
+              }
+              if (puddleT > 0) {
+                var pe = puddleT * puddleT * (3 - 2 * puddleT);
+                var pw = w * (0.55 + 0.75 * pe);
+                var ph = h * (0.10 + 0.16 * pe);
+                var px = cx, py = landY + ph * 0.35;
+                // 深色阴影（下/右）给厚度
+                ctx.globalAlpha = 0.35 * fadeT;
+                ctx.fillStyle = '#2A160B';
+                ctx.beginPath();
+                ctx.ellipse(px + pw * 0.05, py + ph * 0.38, pw * 0.52, ph * 0.55, 0, 0, Math.PI * 2);
+                ctx.fill();
+                // 不规则滩体：中间厚边上薄
+                var pgrad = ctx.createRadialGradient(px - pw * 0.15, py - ph * 0.4, pw * 0.08, px, py, pw * 0.62);
+                pgrad.addColorStop(0, color.light);
+                pgrad.addColorStop(0.55, color.base);
+                pgrad.addColorStop(1, color.dark);
+                ctx.globalAlpha = 0.96 * fadeT;
+                ctx.fillStyle = pgrad;
+                ctx.beginPath();
+                var wob1 = Math.sin(cell.col * 3.1 + cell.row) * pw * 0.06;
+                ctx.moveTo(px - pw / 2, py);
+                ctx.quadraticCurveTo(px - pw * 0.30, py - ph + wob1, px, py - ph * 0.92);
+                ctx.quadraticCurveTo(px + pw * 0.34, py - ph * 0.8 - wob1, px + pw / 2, py);
+                ctx.quadraticCurveTo(px + pw * 0.28, py + ph * 0.72, px, py + ph * 0.66);
+                ctx.quadraticCurveTo(px - pw * 0.32, py + ph * 0.78, px - pw / 2, py);
+                ctx.closePath();
+                ctx.fill();
+                // 高光带
+                ctx.globalAlpha = 0.5 * fadeT;
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.ellipse(px - pw * 0.18, py - ph * 0.42, pw * 0.20, ph * 0.22, -0.25, 0, Math.PI * 2);
+                ctx.fill();
               }
               ctx.restore();
             }
@@ -5103,19 +5150,12 @@
               var noise = (Math.random() * 2 - 1) * Math.exp(-t * 75) * 0.11;
               return sweep + thump + noise;
             }),
-            clear: this._renderPcm(1.15, function (t) {
-              var notes = [587.33, 739.99, 880.0, 987.77, 1174.66, 1318.51];
-              var total = 0;
-              for (var i = 0; i < notes.length; i++) {
-                var start = i * 0.055;
-                if (t >= start) {
-                  var u = t - start;
-                  var env = Math.exp(-u * 4.2) * Math.min(1, u * 180);
-                  total += Math.sin(Math.PI * 2 * notes[i] * u) * env * 0.16;
-                  total += Math.sin(Math.PI * 4 * notes[i] * u) * env * 0.028;
-                }
-              }
-              return total;
+            clear: this._renderPcm(0.6, function (t) {
+              // 轻融化感：低音下滑 + 柔和咕嘟，不再是清脆琶音。
+              var env = Math.exp(-t * 5.5) * Math.min(1, t * 60);
+              var glide = Math.sin(Math.PI * 2 * (430 * t - 260 * t * t)) * env * 0.20;
+              var goo = Math.sin(Math.PI * 2 * 150 * t + Math.sin(t * 40) * 1.5) * Math.exp(-t * 7) * 0.10;
+              return glide + goo;
             }),
             combo: this._renderPcm(0.9, function (t) {
               var notes = [1046.5, 1318.51, 1568.0, 1975.53];
@@ -6810,7 +6850,7 @@
         : game.state.placePiece(index, row, col);
       if (!result.ok) return result;
 
-      if (game.renderer) game.renderer.addPlacementEffect(result);
+      if (game.renderer) game.renderer.addPlacementEffect(result, game.state.board.cells);
 
       safePlaySound(game.audio, 'place');
       if (result.clearedLines > 0) {
@@ -6976,8 +7016,8 @@
         col: 3,
         total: 6,
         missCount: 0,
-        title: '第 1/6 步 · 拖动方块',
-        lines: ['按住发光的方块，拖到棋盘半透明影子上，松手。'],
+        title: '第 1/6 步 · 拖动巧克力',
+        lines: ['按住发光的巧克力，把它放在棋盘的影子上，松手。'],
       };
     }
 
@@ -7013,7 +7053,7 @@
           col: 9,
           highlightRow: 9,
           title: '第 2/6 步 · 填满整行',
-          lines: ['颜色不用一样！把单格拖到右下角，', '填满一整行就会消除。'],
+          lines: ['口味不用一样！把这块巧克力放在右下角，', '填满一整行，整行巧克力就会融化。'],
         };
         return;
       }
@@ -7037,7 +7077,7 @@
           col: 0,
           highlightCol: 0,
           title: '第 3/6 步 · 填满整列',
-          lines: ['整列也一样，颜色不用相同，', '把单格拖到左下角补满整列。'],
+          lines: ['整列也一样，口味不用相同，', '把巧克力放在左下角，补满整列就会融化。'],
         };
         return;
       }
@@ -7056,7 +7096,7 @@
           missCount: 0,
           pieceIndex: 0,
           title: '第 4/6 步 · 备用格',
-          lines: ['把方块拖到右侧「备用」格，', '暂时放不下的方块可以先存起来。'],
+          lines: ['把巧克力拖到右侧「备用」格，', '暂时放不下的巧克力可以先存起来。'],
         };
         return;
       }
@@ -7070,8 +7110,8 @@
           pieceIndex: -1,
           row: 3,
           col: 3,
-          title: '第 5/6 步 · 取回方块',
-          lines: ['备用格里的方块可以拖回棋盘，', '把它放进棋盘上的虚线框。'],
+          title: '第 5/6 步 · 取回巧克力',
+          lines: ['备用格里的巧克力可以拖回棋盘，', '把它放在棋盘上的虚线框里。'],
         };
         return;
       }
@@ -7084,7 +7124,7 @@
           missCount: 0,
           title: '没地方放就结束',
           lines: [
-            '方块都放不下时游戏结束；',
+            '巧克力都放不下时游戏结束；',
             '连续消除有连击倍率。点开始进入新棋盘。',
           ],
         };
