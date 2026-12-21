@@ -1,3 +1,6 @@
+> 📩 免费资料：我把《AI 做小游戏踩坑清单》整理好了，留个邮箱直接发你：https://skyeisrich106613.github.io/claim.html
+> 仓库代码完全开源免费，邮箱只是用来发资料和后续更新，可随时退订。
+
 [grid-pop.html](https://github.com/user-attachments/files/35690949/grid-pop.html)
 <!DOCTYPE html>
 <html lang="zh-CN">
