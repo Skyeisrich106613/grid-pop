@@ -2123,6 +2123,7 @@
         this._backgroundCache = null;
         this._blockSprites = {};
         this.choco = null;
+        this.burstFX = null;
         this._boardGridCache = null;
         this.socialEnabled = false;
         this.pureChinese = false;
@@ -2149,6 +2150,7 @@
 
       clearEffects() {
         this._resetEffects();
+        if (this.burstFX) this.burstFX.clear();
       }
 
       setChocoAssets(assets) {
@@ -2494,6 +2496,14 @@
 
       update(dt) {
         var delta = clamp(Number(dt) || 0, 0, 0.05);
+
+        // 微顿帧：碎裂前冻结所有动画，让"爆点"更清晰。
+        if (this.burstFX && this.burstFX.hitstop > 0) {
+          this.burstFX.hitstop = Math.max(0, this.burstFX.hitstop - delta);
+          this.frameDelta = delta;
+          return;
+        }
+
         this.time += delta;
         this.frameDelta = delta;
 
@@ -2536,6 +2546,8 @@
         if (this.shakeTime > 0) {
           this.shakeTime = Math.max(0, this.shakeTime - delta);
         }
+
+        if (this.burstFX) this.burstFX.update(delta);
       }
 
       render(state, drag, audio, ui) {
@@ -2579,6 +2591,7 @@
             -b.centerY + Math.cos(this.time * 97) * amount * 0.65);
         }
         this._drawBoard(state, drag);
+        if (this.burstFX) this.burstFX.draw(ctx, this);
         ctx.restore();
         this._drawTray(state, drag);
         this._drawEffects(state);
@@ -3364,7 +3377,23 @@
             var colorId = state.board.cells[r][c];
             if (colorId === -1) continue;
             var cell = this._cellRect(r, c);
-            this._drawBlock(cell.x, cell.y, cell.w, colorId, 1);
+            var rebound = this.burstFX ? this.burstFX.reboundAt(r, c) : null;
+            if (rebound) {
+              ctx.save();
+              ctx.translate(
+                cell.x + cell.w / 2 + rebound.dx,
+                cell.y + cell.h / 2 + rebound.dy
+              );
+              ctx.scale(rebound.scale, rebound.scale);
+              ctx.translate(
+                -(cell.x + cell.w / 2),
+                -(cell.y + cell.h / 2)
+              );
+              this._drawBlock(cell.x, cell.y, cell.w, colorId, 1);
+              ctx.restore();
+            } else {
+              this._drawBlock(cell.x, cell.y, cell.w, colorId, 1);
+            }
           }
         }
 
@@ -5750,6 +5779,9 @@
       { bass: 55.0, notes: [110.0, 138.59, 164.81, 196.0] },
     ];
 
+    // 大调五声音阶，连击越高越往上爬
+    var CLEAR_PITCH_STEPS = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+
     // D 大调五声音阶。A 段 4 小节 + B 段 4 小节，形成 8 小节循环。
     var MELODY = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
     var MELODY_STEPS = [
@@ -5793,6 +5825,8 @@
         this.clearSampleUrl = null;
         this.clearSampleBuffer = null;
         this.clearSampleLoading = false;
+        this._burstNoise = null;
+        this._burstVoices = 0;
         this.musicStarted = false;
         this.musicTimer = null;
         this.musicSteps = 0;
@@ -6061,10 +6095,186 @@
         }
       }
 
+      /**
+       * 生成一次性白噪声 buffer，用于清脆破裂起音。
+       * 每个 AudioContext 只创建一次。
+       */
+      _getBurstNoise() {
+        if (this._burstNoise) return this._burstNoise;
+        var ctx = this.ctx;
+        var length = Math.max(1, Math.floor(ctx.sampleRate * 0.4));
+        var buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        var data = buffer.getChannelData(0);
+        for (var i = 0; i < length; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this._burstNoise = buffer;
+        return buffer;
+      }
+
+      /**
+       * 清脆起音 + 低频下潜 + 甜美高音泛音。
+       * 按手感调低了三层分量：噪声起音、低频、高音泛音。
+       * data: { combo, lines, direction, effect }
+       */
+      _playClearBurst(data) {
+        if (!this.supported || !this.ctx || this.muted || !this.sfxAvailable) return false;
+        if (this._burstVoices >= 4) return false; // 防爆音/防刷音
+
+        var info = data || {};
+        var lines = clamp(Number(info.lines) || 1, 1, 6);
+        var combo = clamp(Number(info.combo) || 1, 1, 12);
+        var ctx = this.ctx;
+        var now = ctx.currentTime + 0.004;
+        var self = this;
+
+        try {
+          this._resumeContext();
+
+          // 音高爬升：连击为主，线数辅助
+          var stepIndex = Math.min(
+            CLEAR_PITCH_STEPS.length - 1,
+            Math.round((combo - 1) + (lines - 1) * 0.65)
+          );
+          var semitone = CLEAR_PITCH_STEPS[stepIndex];
+          var baseFreq = 440 * Math.pow(2, (60 + semitone - 69) / 12);
+
+          // 多行/连击增加整体力度，压缩器兜底（上限已按手感调到 2.6）
+          var power = clamp(1 + (lines - 1) * 0.18 + (combo - 1) * 0.06, 1, 2.6);
+          var randomDetune = (Math.random() * 2 - 1) * 5; // ±5 cents
+
+          // 1. 清脆起音：高频噪声经过高通，短促 70ms（已调低）
+          var noise = ctx.createBufferSource();
+          noise.buffer = this._getBurstNoise();
+          var highpass = ctx.createBiquadFilter();
+          highpass.type = 'highpass';
+          highpass.frequency.value = 1800 + Math.random() * 700;
+          highpass.Q.value = 0.8;
+          var noiseGain = ctx.createGain();
+          noiseGain.gain.setValueAtTime(0.0001, now);
+          noiseGain.gain.exponentialRampToValueAtTime(0.055 * power, now + 0.006);
+          noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+          noise.connect(highpass);
+          highpass.connect(noiseGain);
+          noiseGain.connect(this.sfxBus);
+          noise.start(now);
+          noise.stop(now + 0.12);
+
+          // 2. 爆破低频下潜：118Hz -> 45Hz（已调低分量）
+          var thump = ctx.createOscillator();
+          thump.type = 'sine';
+          thump.frequency.setValueAtTime(118 + Math.random() * 12, now);
+          thump.frequency.exponentialRampToValueAtTime(45, now + 0.18);
+          var thumpGain = ctx.createGain();
+          thumpGain.gain.setValueAtTime(0.0001, now);
+          thumpGain.gain.exponentialRampToValueAtTime(0.16 * power, now + 0.012);
+          thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+          var lowpass = ctx.createBiquadFilter();
+          lowpass.type = 'lowpass';
+          lowpass.frequency.value = 220;
+          thump.connect(lowpass);
+          lowpass.connect(thumpGain);
+          thumpGain.connect(this.sfxBus);
+          thump.start(now);
+          thump.stop(now + 0.26);
+
+          // 3. 甜美高音泛音：按音阶铺 3 个泛音，轻微错开（已调低）
+          var harmonics = [2.0, 3.0, 4.0];
+          for (var i = 0; i < harmonics.length; i++) {
+            var osc = ctx.createOscillator();
+            osc.type = i === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(baseFreq * harmonics[i], now);
+            osc.detune.value = randomDetune + (Math.random() * 2 - 1) * 2;
+            var gain = ctx.createGain();
+            var startAt = now + i * 0.015;
+            gain.gain.setValueAtTime(0.0001, startAt);
+            gain.gain.exponentialRampToValueAtTime(
+              0.032 * power / (i + 1), startAt + 0.015
+            );
+            gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.32);
+            osc.connect(gain);
+            gain.connect(this.sfxBus);
+            osc.start(startAt);
+            osc.stop(startAt + 0.38);
+          }
+
+          // 限制同时叠加的 burst 数量
+          this._burstVoices += 1;
+          setTimeout(function () {
+            self._burstVoices = Math.max(0, self._burstVoices - 1);
+          }, 300);
+
+          this.lastSound = 'clear';
+          this.playCount += 1;
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      /**
+       * 轻快、柔和、短促的落子声，与清脆消除声形成对比。
+       */
+      _playPlacePop(data) {
+        if (!this.supported || !this.ctx || this.muted || !this.sfxAvailable) return false;
+        var ctx = this.ctx;
+        var now = ctx.currentTime + 0.004;
+        try {
+          this._resumeContext();
+
+          // 柔和的 sine 下压
+          var osc = ctx.createOscillator();
+          osc.type = 'sine';
+          var startFreq = 170 + Math.random() * 35;
+          osc.frequency.setValueAtTime(startFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(startFreq * 0.6, now + 0.055);
+          osc.detune.value = (Math.random() * 2 - 1) * 4;
+          var gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(0.035, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+          osc.connect(gain);
+          gain.connect(this.sfxBus);
+          osc.start(now);
+          osc.stop(now + 0.09);
+
+          // 很轻的低通噪声，模拟"巧克力落进模具"
+          var noise = ctx.createBufferSource();
+          noise.buffer = this._getBurstNoise();
+          var lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 950;
+          var ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.exponentialRampToValueAtTime(0.02, now + 0.006);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+          noise.connect(lp);
+          lp.connect(ng);
+          ng.connect(this.sfxBus);
+          noise.start(now);
+          noise.stop(now + 0.06);
+
+          this.lastSound = 'place';
+          this.playCount += 1;
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
       play(name, data) {
         if (!this.supported || !this.ctx || this.muted || !this.sfxAvailable) return false;
         try {
           var info = data || {};
+
+          // 新的合成音效优先；失败时回退原有的 PCM / MP3
+          if (name === 'clear') {
+            if (this._playClearBurst(info)) return true;
+          }
+          if (name === 'place') {
+            if (this._playPlacePop(info)) return true;
+          }
+
           if (name === 'clear' && this.clearSampleBuffer) {
             var tier = clamp(Number(info.combo) || 1, 1, 7);
             var sampleSource = this.ctx.createBufferSource();
@@ -6866,6 +7076,511 @@
 
 </script>
     <script>
+/* ===== render/BurstFX.js ===== */
+/**
+ * BurstFX.js — 方块消除炸裂视觉增强
+ * - 极短微胀 + 亮白高光
+ * - 带重力/旋转/阻尼的碎块
+ * - 亮晶晶小光点
+ * - 行/列扫光
+ * - 相邻未消除方块回弹
+ * - 分数飞向计分板
+ * - 极短 hitstop
+ *
+ * 所有动画统一用真实 dt 推进，不依赖固定帧率。
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.BB = root.BB || {};
+  root.BB.Render = root.BB.Render || {};
+  root.BB.Render.BurstFX = api;
+})(
+  typeof GameGlobal !== 'undefined'
+    ? GameGlobal
+    : typeof globalThis !== 'undefined'
+      ? globalThis
+      : this,
+  function () {
+    'use strict';
+
+    // ============================================================
+    // 手感参数：优先调整这里
+    // ============================================================
+    var T = {
+      // 微胀 / 白闪阶段：越短越"脆"，越长越"电影感"
+      preFlash: 0.045,            // 秒，约 45ms
+      expandScale: 1.08,          // 微胀最大比例
+      preFlashAlpha: 0.62,        // 亮白高光最大透明度
+
+      // 微顿帧
+      hitstopBase: 0.038,         // 单行基础顿帧
+      hitstopMax: 0.060,          // 上限（已按手感调高）
+      hitstopPerLine: 0.006,      // 每多一行增加
+      hitstopPerCombo: 0.004,     // 每多一连击增加
+
+      // 碎块
+      shardsPerCell: 3,           // 每格碎块数
+      shardGravity: 900,          // 像素/秒²
+      shardDrag: 0.86,            // 水平速度衰减因子（每秒）
+      shardMinSpeed: 130,
+      shardMaxSpeed: 330,
+      shardMinLife: 0.38,
+      shardMaxLife: 0.72,
+      shardSpin: 9.0,             // 最大角速度 rad/s
+      maxShards: 240,             // 硬上限，低端机也不会掉帧
+
+      // 亮晶晶小光点
+      glintChance: 0.65,          // 每格生成光点的概率
+      glintLife: 0.45,
+      maxGlints: 100,
+
+      // 扫光
+      beamDuration: 0.26,         // 秒
+      beamAlpha: 0.70,            // 光带最大透明度（已按手感调高）
+      beamWidthRatio: 0.34,       // 光带宽度 / 盘面宽度
+
+      // 相邻方块回弹
+      reboundPx: 2.4,             // 最大位移像素
+      reboundScale: 0.045,        // 最大缩放增量
+      reboundDuration: 0.16,      // 秒
+
+      // 分数飞向计分板
+      flyScoreDuration: 0.52,     // 秒
+      flyScoreLift: 26,           // 飞行弧线额外上抬像素
+      flyScoreOnlyMulti: true,    // 只有多消/连击时使用飞行得分
+
+      // 震动上限
+      shakeMax: 4.5,
+    };
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function rand(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function BurstFX() {
+      this.hitstop = 0;
+      this.bursts = [];
+      this.shards = [];
+      this.glints = [];
+      this.beams = [];
+      this.flyScores = [];
+      this.rebounds = [];
+    }
+
+    BurstFX.T = T;
+
+    BurstFX.prototype.clear = function () {
+      this.hitstop = 0;
+      this.bursts.length = 0;
+      this.shards.length = 0;
+      this.glints.length = 0;
+      this.beams.length = 0;
+      this.flyScores.length = 0;
+      this.rebounds.length = 0;
+    };
+
+    /**
+     * 消除事件入口。
+     * result: GameState.placePiece() 返回的结果
+     * renderer: Renderer 实例，用来读取 cell 位置和颜色
+     * boardCells: 消除后的棋盘二维数组（用于寻找相邻未消除方块）
+     */
+    BurstFX.prototype.emit = function (result, renderer, boardCells) {
+      if (!result || !result.clearedLines || !renderer || !renderer.layout) return;
+      var removed = result.removedCells || [];
+      var lines = Number(result.clearedLines) || 0;
+      var combo = Number(result.combo) || 0;
+
+      // 1. 快照：白闪 / 微胀 / 碎块
+      var burstCells = [];
+      for (var i = 0; i < removed.length; i++) {
+        var c = removed[i];
+        if (!c || c.colorId == null) continue;
+        var rect = renderer._cellRect(c.row, c.col);
+        burstCells.push({
+          x: rect.x,
+          y: rect.y,
+          w: rect.w,
+          h: rect.h,
+          colorId: c.colorId,
+          row: c.row,
+          col: c.col
+        });
+      }
+      if (burstCells.length) {
+        this.bursts.push({
+          cells: burstCells,
+          age: 0,
+          pre: T.preFlash,
+          spawned: false,
+          lines: lines,
+          combo: combo,
+          origin: {
+            x: renderer.layout.board.centerX,
+            y: renderer.layout.board.centerY
+          }
+        });
+      }
+
+      // 2. 相邻方块回弹
+      if (boardCells) {
+        var removedSet = {};
+        for (var r = 0; r < removed.length; r++) {
+          removedSet[removed[r].row + ':' + removed[r].col] = true;
+        }
+        var seen = {};
+        var dirs = [[-1, 0, 0, -1], [1, 0, 0, 1], [0, -1, -1, 0], [0, 1, 1, 0]];
+        for (var k = 0; k < removed.length; k++) {
+          var cell = removed[k];
+          for (var d = 0; d < dirs.length; d++) {
+            var nr = cell.row + dirs[d][0];
+            var nc = cell.col + dirs[d][1];
+            var key = nr + ':' + nc;
+            if (nr < 0 || nr >= 10 || nc < 0 || nc >= 10) continue;
+            if (removedSet[key] || seen[key]) continue;
+            if (!boardCells[nr] || boardCells[nr][nc] < 0) continue;
+            seen[key] = true;
+            this.rebounds.push({
+              row: nr,
+              col: nc,
+              age: 0,
+              duration: T.reboundDuration,
+              dx: dirs[d][2] * T.reboundPx,
+              dy: dirs[d][3] * T.reboundPx
+            });
+          }
+        }
+      }
+
+      // 3. 扫光带
+      var rows = result.fullRows || [];
+      var cols = result.fullCols || [];
+      for (var a = 0; a < rows.length; a++) {
+        this.beams.push({ axis: 'row', index: rows[a], age: 0, duration: T.beamDuration });
+      }
+      for (var b = 0; b < cols.length; b++) {
+        this.beams.push({ axis: 'col', index: cols[b], age: 0, duration: T.beamDuration });
+      }
+
+      // 4. 动态跳字 + 飞向计分板
+      var points = Number(result.points) || 0;
+      var useFly = points > 0 && (!T.flyScoreOnlyMulti || lines >= 2 || combo >= 2);
+      if (useFly) {
+        var startX = renderer.layout.board.centerX;
+        var startY = renderer.layout.board.centerY;
+        var sumX = 0;
+        var sumY = 0;
+        for (var m = 0; m < removed.length; m++) {
+          var rr = renderer._cellRect(removed[m].row, removed[m].col);
+          sumX += rr.x + rr.w / 2;
+          sumY += rr.y + rr.h / 2;
+        }
+        if (removed.length) {
+          startX = sumX / removed.length;
+          startY = sumY / removed.length;
+        }
+        var scoreBox = renderer.layout.score || {
+          x: renderer.width - 140,
+          y: 24,
+          w: 120,
+          h: 70
+        };
+        this.flyScores.push({
+          text: '+' + points,
+          x: startX,
+          y: startY,
+          targetX: scoreBox.x + scoreBox.w / 2,
+          targetY: scoreBox.y + scoreBox.h / 2,
+          age: 0,
+          duration: T.flyScoreDuration
+        });
+      }
+
+      // 5. 震动：多行/连击放大，但保持短促
+      renderer.shakeTime = 0.24;
+      renderer.shakeMagnitude = Math.min(
+        T.shakeMax,
+        0.7 + Math.max(0, lines - 1) * 0.45 + Math.max(0, combo - 1) * 0.16
+      );
+
+      // 6. 微顿帧
+      this.hitstop = Math.min(
+        T.hitstopMax,
+        T.hitstopBase + Math.max(0, lines - 1) * T.hitstopPerLine +
+        Math.max(0, combo - 1) * T.hitstopPerCombo
+      );
+    };
+
+    BurstFX.prototype.update = function (dt) {
+      var d = Math.min(0.05, Math.max(0, Number(dt) || 0));
+      var i;
+
+      // 微胀阶段结束 -> 生成碎块
+      for (i = this.bursts.length - 1; i >= 0; i--) {
+        var burst = this.bursts[i];
+        burst.age += d;
+        if (!burst.spawned && burst.age >= burst.pre) {
+          burst.spawned = true;
+          this._spawn(burst);
+        }
+        if (burst.age > burst.pre + 0.5) this.bursts.splice(i, 1);
+      }
+
+      // 碎块物理
+      for (i = this.shards.length - 1; i >= 0; i--) {
+        var s = this.shards[i];
+        s.life -= d;
+        if (s.life <= 0) {
+          this.shards.splice(i, 1);
+          continue;
+        }
+        s.vy += T.shardGravity * d;
+        s.vx *= Math.pow(T.shardDrag, d * 60);
+        s.x += s.vx * d;
+        s.y += s.vy * d;
+        s.rot += s.spin * d;
+      }
+      if (this.shards.length > T.maxShards) {
+        this.shards.splice(0, this.shards.length - T.maxShards);
+      }
+
+      // 亮晶晶小光点
+      for (i = this.glints.length - 1; i >= 0; i--) {
+        var g = this.glints[i];
+        g.life -= d;
+        if (g.life <= 0) {
+          this.glints.splice(i, 1);
+          continue;
+        }
+        g.x += g.vx * d;
+        g.y += g.vy * d;
+        g.vy += 180 * d;
+        g.rot += g.spin * d;
+      }
+      if (this.glints.length > T.maxGlints) {
+        this.glints.splice(0, this.glints.length - T.maxGlints);
+      }
+
+      // 扫光带
+      for (i = this.beams.length - 1; i >= 0; i--) {
+        this.beams[i].age += d;
+        if (this.beams[i].age >= this.beams[i].duration) this.beams.splice(i, 1);
+      }
+
+      // 回弹
+      for (i = this.rebounds.length - 1; i >= 0; i--) {
+        this.rebounds[i].age += d;
+        if (this.rebounds[i].age >= this.rebounds[i].duration) this.rebounds.splice(i, 1);
+      }
+
+      // 飞分
+      for (i = this.flyScores.length - 1; i >= 0; i--) {
+        this.flyScores[i].age += d;
+        if (this.flyScores[i].age >= this.flyScores[i].duration) this.flyScores.splice(i, 1);
+      }
+    };
+
+    BurstFX.prototype._spawn = function (burst) {
+      var lines = burst.lines;
+      var combo = burst.combo;
+      for (var i = 0; i < burst.cells.length; i++) {
+        var cell = burst.cells[i];
+        var cx = cell.x + cell.w / 2;
+        var cy = cell.y + cell.h / 2;
+
+        var count = T.shardsPerCell + (lines >= 3 ? 1 : 0);
+        for (var n = 0; n < count; n++) {
+          var angle = rand(0, Math.PI * 2);
+          var speed = rand(T.shardMinSpeed, T.shardMaxSpeed) * (1 + (lines - 1) * 0.08);
+          var size = cell.w * rand(0.18, 0.38);
+          var life = rand(T.shardMinLife, T.shardMaxLife);
+          this.shards.push({
+            x: cx + rand(-cell.w * 0.22, cell.w * 0.22),
+            y: cy + rand(-cell.h * 0.22, cell.h * 0.22),
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - rand(40, 130),
+            size: size,
+            colorId: cell.colorId,
+            rot: rand(0, Math.PI),
+            spin: rand(-T.shardSpin, T.shardSpin) * (combo >= 2 ? 1.25 : 1),
+            life: life,
+            maxLife: life
+          });
+        }
+
+        if (Math.random() < T.glintChance) {
+          var glife = T.glintLife * rand(0.65, 1.15);
+          this.glints.push({
+            x: cx + rand(-cell.w * 0.35, cell.w * 0.35),
+            y: cy + rand(-cell.h * 0.35, cell.h * 0.35),
+            vx: rand(-110, 110),
+            vy: rand(-150, -40),
+            size: rand(1.4, 3.2),
+            rot: rand(0, Math.PI),
+            spin: rand(-8, 8),
+            life: glife,
+            maxLife: glife
+          });
+        }
+      }
+    };
+
+    // 在 _drawBoard 绘制每个格子时查询：返回 {dx, dy, scale}
+    BurstFX.prototype.reboundAt = function (row, col) {
+      for (var i = 0; i < this.rebounds.length; i++) {
+        var r = this.rebounds[i];
+        if (r.row !== row || r.col !== col) continue;
+        var p = clamp(r.age / r.duration, 0, 1);
+        var wave = Math.sin(Math.PI * p) * (1 - p * 0.35);
+        return {
+          dx: r.dx * wave,
+          dy: r.dy * wave,
+          scale: 1 + T.reboundScale * wave
+        };
+      }
+      return null;
+    };
+
+    BurstFX.prototype.draw = function (ctx, renderer) {
+      if (!ctx || !renderer || !renderer.layout) return;
+      var i;
+
+      // 光带在碎块下方
+      for (i = 0; i < this.beams.length; i++) this._drawBeam(ctx, this.beams[i], renderer);
+
+      // 微胀 + 亮白高光
+      for (i = 0; i < this.bursts.length; i++) {
+        var burst = this.bursts[i];
+        if (!burst.spawned) {
+          var p = clamp(burst.age / burst.pre, 0, 1);
+          var grow = Math.sin(Math.PI * p);
+          var scale = 1 + T.expandScale * grow;
+          for (var c = 0; c < burst.cells.length; c++) {
+            var cell = burst.cells[c];
+            var w = cell.w * scale;
+            var h = cell.h * scale;
+            var x = cell.x + cell.w / 2 - w / 2;
+            var y = cell.y + cell.h / 2 - h / 2;
+            renderer._drawBlock(x, y, w, cell.colorId, 1);
+            ctx.save();
+            ctx.globalAlpha = T.preFlashAlpha * grow;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(x, y, w, h);
+            ctx.restore();
+          }
+        }
+      }
+
+      // 碎块
+      for (i = 0; i < this.shards.length; i++) {
+        var s = this.shards[i];
+        var alpha = clamp(s.life / s.maxLife, 0, 1);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.rot);
+        renderer._drawBlock(-s.size / 2, -s.size / 2, s.size, s.colorId, alpha);
+        ctx.restore();
+      }
+
+      // 亮晶晶小光点
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (i = 0; i < this.glints.length; i++) {
+        var g = this.glints[i];
+        var ga = clamp(g.life / g.maxLife, 0, 1);
+        ctx.globalAlpha = ga;
+        ctx.fillStyle = '#FFF4C2';
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(g.x - g.size * 2.2, g.y);
+        ctx.lineTo(g.x + g.size * 2.2, g.y);
+        ctx.moveTo(g.x, g.y - g.size * 2.2);
+        ctx.lineTo(g.x, g.y + g.size * 2.2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 飞分
+      for (i = 0; i < this.flyScores.length; i++) {
+        var f = this.flyScores[i];
+        var fp = clamp(f.age / f.duration, 0, 1);
+        var ease = 1 - Math.pow(1 - fp, 3);
+        var fx = f.x + (f.targetX - f.x) * ease;
+        var fy = f.y + (f.targetY - f.y) * ease - Math.sin(Math.PI * fp) * T.flyScoreLift;
+        ctx.save();
+        ctx.globalAlpha = clamp(1 - Math.max(0, fp - 0.72) / 0.28, 0, 1);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 ' + Math.round(18 + 8 * fp) + 'px sans-serif';
+        ctx.fillStyle = '#FFD66E';
+        ctx.shadowColor = 'rgba(255,200,60,0.8)';
+        ctx.shadowBlur = 10;
+        ctx.fillText(f.text, fx, fy);
+        ctx.restore();
+      }
+    };
+
+    BurstFX.prototype._drawBeam = function (ctx, beam, renderer) {
+      var board = renderer.layout.board;
+      var p = clamp(beam.age / beam.duration, 0, 1);
+      var alpha = Math.sin(Math.PI * p) * T.beamAlpha;
+      if (alpha <= 0) return;
+
+      var a, z, x, y, w, h;
+      if (beam.axis === 'row') {
+        a = renderer._cellRect(beam.index, 0);
+        z = renderer._cellRect(beam.index, 9);
+        x = a.x;
+        y = a.y;
+        w = z.x + z.w - a.x;
+        h = a.h;
+      } else {
+        a = renderer._cellRect(0, beam.index);
+        z = renderer._cellRect(9, beam.index);
+        x = a.x;
+        y = a.y;
+        w = a.w;
+        h = z.y + z.h - a.y;
+      }
+
+      var travel = -0.35 + p * 1.7;
+      var band = (beam.axis === 'row' ? w : h) * T.beamWidthRatio;
+      var gx = x + travel * w;
+      var gy = y + travel * h;
+      var grad = ctx.createLinearGradient(
+        beam.axis === 'row' ? gx - band : x,
+        beam.axis === 'row' ? y : gy - band,
+        beam.axis === 'row' ? gx + band : x + w,
+        beam.axis === 'row' ? y : gy + band
+      );
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.42, 'rgba(255,245,200,' + alpha + ')');
+      grad.addColorStop(0.58, 'rgba(255,255,255,' + alpha + ')');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+    };
+
+    return BurstFX;
+  }
+);
+
+</script>
+    <script>
 /* ===== dev/DevTools.js ===== */
 /** DevTools.js — 开发者调试工具箱 UI（仅开发构建包含，正式构建剥离） */
 (function (root, factory) {
@@ -7100,6 +7815,7 @@
     var GameState = hasCommonJS ? require('./core/GameState.js') : root.BB.Core.GameState;
     var PieceModule = hasCommonJS ? require('./core/Piece.js') : root.BB.Core.PieceModule;
     var Renderer = hasCommonJS ? require('./render/Renderer.js') : root.BB.Render.Renderer;
+    var BurstFX = hasCommonJS ? require('./render/BurstFX.js') : root.BB.Render.BurstFX;
     var InputHandler = hasCommonJS ? require('./input/InputHandler.js') : root.BB.Input.InputHandler;
     var AudioEngine = hasCommonJS ? require('./audio/AudioEngine.js') : root.BB.Audio.AudioEngine;
     var Collection = hasCommonJS ? require('./core/Collection.js') : root.BB.Core.Collection;
@@ -7395,6 +8111,7 @@
         if (!ctx) throw new Error('Canvas 2D context is unavailable');
 
         var renderer = new Renderer(canvas, ctx);
+        renderer.burstFX = new BurstFX();
 
         var storedBest = safeNumber(platform.getStorage(STORAGE_KEYS.BEST_SCORE, 0), 0);
         var state = new GameState({ bestScore: storedBest });
@@ -8646,6 +9363,13 @@
       if (!result.ok) return result;
 
       if (game.renderer) game.renderer.addPlacementEffect(result, game.state.board.cells);
+      if (
+        result.clearedLines > 0 &&
+        game.renderer &&
+        game.renderer.burstFX
+      ) {
+        game.renderer.burstFX.emit(result, game.renderer, game.state.board.cells);
+      }
 
       safePlaySound(game.audio, 'place');
       if (result.clearedLines > 0) {
