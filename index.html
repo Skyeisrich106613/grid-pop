@@ -2547,7 +2547,9 @@
           this.shakeTime = Math.max(0, this.shakeTime - delta);
         }
 
-        if (this.burstFX) this.burstFX.update(delta);
+        if (this.burstFX) {
+          this.burstFX.update(delta * (this.fxSpeed == null ? 1 : this.fxSpeed));
+        }
       }
 
       render(state, drag, audio, ui) {
@@ -7196,6 +7198,7 @@
       var removed = result.removedCells || [];
       var lines = Number(result.clearedLines) || 0;
       var combo = Number(result.combo) || 0;
+      var effect = result.effect || renderer.effect || 'default';
 
       // 1. 快照：白闪 / 微胀 / 碎块
       var burstCells = [];
@@ -7221,6 +7224,7 @@
           spawned: false,
           lines: lines,
           combo: combo,
+          effect: effect,
           origin: {
             x: renderer.layout.board.centerX,
             y: renderer.layout.board.centerY
@@ -7262,10 +7266,10 @@
       var rows = result.fullRows || [];
       var cols = result.fullCols || [];
       for (var a = 0; a < rows.length; a++) {
-        this.beams.push({ axis: 'row', index: rows[a], age: 0, duration: T.beamDuration });
+        this.beams.push({ axis: 'row', index: rows[a], age: 0, duration: T.beamDuration, effect: effect });
       }
       for (var b = 0; b < cols.length; b++) {
-        this.beams.push({ axis: 'col', index: cols[b], age: 0, duration: T.beamDuration });
+        this.beams.push({ axis: 'col', index: cols[b], age: 0, duration: T.beamDuration, effect: effect });
       }
 
       // 4. 动态跳字 + 飞向计分板
@@ -7620,7 +7624,6 @@
           ['resetCollection', '重置品鉴册（测试存档）'],
         ] },
         { id: 'clearFx', title: '消除特效测试', buttons: [
-          ['clearFxDefault', '类型 · 默认巧克力脆裂'], ['clearFxRainbow', '类型 · 彩虹巧克力瀑布'],
           ['clearFxRow', '模拟整行消除'], ['clearFxCol', '模拟整列消除'],
           ['clearFxRows', '模拟双行消除'], ['clearFxCols', '模拟双列消除'],
           ['clearFxCross', '模拟十字交叉消除'], ['clearFxThree', '模拟三线消除'],
@@ -9124,25 +9127,30 @@
         if (rows.indexOf(r) >= 0 || cols.indexOf(c) >= 0)
           cells.push({ row: r, col: c, colorId: (r + c) % 6 });
       renderer.effect = game.clearPreview.effect;
-      renderer.addPlacementEffect({ ok: true, row: 4, col: 4, placedCells: [],
-        fullRows: rows, fullCols: cols, removedCells: cells, clearedLines: rows.length + cols.length,
-        combo: combo || 1, points: 0 }, game.clearPreview.state.board.cells);
+      var previewResult = {
+        ok: true, row: 4, col: 4, placedCells: [],
+        fullRows: rows, fullCols: cols, removedCells: cells,
+        clearedLines: rows.length + cols.length,
+        combo: combo || 1, points: 0,
+        effect: game.clearPreview.effect
+      };
+      renderer.addPlacementEffect(previewResult, game.clearPreview.state.board.cells);
+      // DEV 消除特效测试也走新版 BurstFX：白闪、碎块、扫光、飞分与回弹全部生效。
+      if (renderer.burstFX) {
+        renderer.burstFX.emit(previewResult, renderer, game.clearPreview.state.board.cells);
+      }
+      // 同时播放新版分层消除音效，方便直接测试听觉反馈。
+      if (game.audio) {
+        safePlaySound(game.audio, 'clear', {
+          lines: previewResult.clearedLines,
+          combo: previewResult.combo,
+          direction: rows.length && cols.length ? 'cross' : cols.length ? 'column' : 'row',
+          effect: game.clearPreview.effect
+        });
+      }
     }
-    function clearFxAction(game, id) {
+    function clearFxBegin(game, kind) {
       var effect = game.clearFxType || 'default';
-      if (id === 'clearFxDefault' || id === 'clearFxRainbow') {
-        game.clearFxType = id === 'clearFxDefault' ? 'default' : 'rainbow';
-        devToast(game, '已选择 ' + (game.clearFxType === 'default' ? '默认脆裂' : '彩虹瀑布'));
-        return;
-      }
-      if (id.indexOf('clearFxSpeed') === 0) {
-        game.renderer.fxSpeed = id === 'clearFxSpeed025' ? 0.25 : id === 'clearFxSpeed05' ? 0.5 : 1;
-        devToast(game, '播放速度 ' + game.renderer.fxSpeed + 'x'); return;
-      }
-      if (id === 'clearFxStop') {
-        game.clearPreview = null; game.renderer.clearEffects(); game.renderer.fxSpeed = 1; return;
-      }
-      var kind = id.slice(7);
       var previewState = Object.assign(Object.create(Object.getPrototypeOf(game.state)), game.state);
       previewState.board = Object.assign(Object.create(Object.getPrototypeOf(game.state.board)), game.state.board, {
         cells: Array.from({ length: 10 }, function () { return new Array(10).fill(-1); })
@@ -9151,6 +9159,17 @@
       game.clearPreview = { state: previewState, effect: effect, remaining: kind === 'Combo' ? 4 : 0 };
       game.dev.open = false;
       clearFxSpawn(game, kind, 1);
+    }
+    function clearFxAction(game, id) {
+      if (id.indexOf('clearFxSpeed') === 0) {
+        game.renderer.fxSpeed = id === 'clearFxSpeed025' ? 0.25 : id === 'clearFxSpeed05' ? 0.5 : 1;
+        devToast(game, '播放速度 ' + game.renderer.fxSpeed + 'x'); return;
+      }
+      if (id === 'clearFxStop') {
+        game.clearPreview = null; game.renderer.clearEffects(); game.renderer.fxSpeed = 1; return;
+      }
+      var kind = id.slice(7);
+      clearFxBegin(game, kind);
     }
     function devAction(game, id) {
       if (id.indexOf('clearFx') === 0) { clearFxAction(game, id); return; }
