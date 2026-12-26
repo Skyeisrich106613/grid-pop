@@ -6879,11 +6879,22 @@
   function (root) {
     'use strict';
     var Collection = root.BB && root.BB.Core && root.BB.Core.Collection;
+    var ChocoLevels = root.BB && root.BB.Core && root.BB.Core.ChocoLevels;
     function unlockTarget(id) { return Collection ? Collection.CONFIG.unlock[id].target : 0; }
+    function levelButtons() {
+      var buttons = [];
+      for (var i = 0; i < 30; i++) {
+        var target = Math.floor(i / 3) + 1;
+        var name = ChocoLevels && ChocoLevels.LEVELS[i] ? ChocoLevels.LEVELS[i].name : '';
+        buttons.push(['level' + (i + 1), '第 ' + (i + 1) + ' 关 · 消 ' + target + ' 行' + (name ? ' · ' + name : '')]);
+      }
+      return buttons;
+    }
     // 分组与按钮：id 由 main 的 devAction 处理，全部调用真实游戏逻辑
     function groups() {
       return [
         { id: 'data', title: '实时游戏数据', buttons: [] },
+        { id: 'levels', title: '关卡跳转（30关）', buttons: levelButtons() },
         { id: 'collection', title: '品鉴册测试', buttons: [
           ['openCollection', '直接打开品鉴册'], ['sim0', '模拟全新用户 0/5'],
           ['sim1', '模拟解锁 1/5'], ['sim2', '模拟解锁 2/5'], ['sim3', '模拟解锁 3/5'],
@@ -8426,6 +8437,22 @@
     }
     function devAction(game, id) {
       if (id.indexOf('clearFx') === 0) { clearFxAction(game, id); return; }
+      if (id.indexOf('level') === 0 && /^level\d+$/.test(id)) {
+        var jumpLevel = Math.max(1, Math.min(30, Number(id.slice(5)) || 1));
+        game.dev.open = false;
+        game.dev.paused = false;
+        game.dev.fxLoop = false;
+        game.clearPreview = null;
+        game.collectionOpen = false;
+        game.confirmAction = null;
+        game.renderer.clearEffects();
+        var restoreTutorial = game.shouldTutorial;
+        game.shouldTutorial = false;
+        startCampaign(game, jumpLevel);
+        game.shouldTutorial = restoreTutorial;
+        devToast(game, '已跳转到第 ' + jumpLevel + ' 关 · 目标消除 ' + CAMPAIGN_LEVELS[jumpLevel - 1].targetLines + ' 行');
+        return;
+      }
       try {
         var d = game.collection;
         var flavorIds = { animMilk: 'milk', animStrawberry: 'strawberry', animVanilla: 'vanilla', animMatcha: 'matcha', animCaramel: 'caramel' };
@@ -8570,6 +8597,10 @@
       }).join('、') || '无';
       return [
         '场景：' + game.screen + '  状态：' + game.state.phase,
+        '关卡：' + (game.mode === 'campaign'
+          ? '第 ' + game.state.level + ' 关 · ' + CAMPAIGN_LEVELS[game.state.level - 1].title +
+            ' · 目标 ' + game.state.campaignTarget + ' 行'
+          : '无限流'),
         '当前分数：' + game.state.score + '  本局消除：' + game.state.linesCleared + '行',
         '累计消除：' + d.lines + '行  完成对局：' + d.games + '局',
         '已解锁口味：' + d.unlocked.length + '/5（' + names + '）',
