@@ -264,7 +264,7 @@
         <div class="static-brand">
           <small>玩咖</small>
           <div class="static-blocks"><s style="background:#8ba563"></s><s style="background:#865039"></s><s style="background:#e5a967"></s><s style="background:#d97c91"></s></div>
-          <b>巧克力<em>融融乐</em></b><i>10 × 10 · 方块消除</i>
+          <b>巧克力<em>融融乐</em></b>
         </div>
       </div>
       <div class="static-preview-badge">静态预览 · 脚本未执行</div>
@@ -277,7 +277,7 @@
     </div>
     <div id="boot-status" role="status" aria-live="polite">
       <div class="boot-card">
-        <div class="boot-en">玩咖</div><strong>巧克力<span>融融乐</span></strong><div class="boot-en">10 × 10 · 方块消除</div>
+        <div class="boot-en">玩咖</div><strong>巧克力<span>融融乐</span></strong>
         <div><span class="boot-dot"></span><span data-boot-message>正在启动…</span></div>
       </div>
     </div>
@@ -2726,7 +2726,6 @@
         var titleY = h * (portrait ? 0.29 : 0.32);
         var cell = clamp(Math.min(w, h) * 0.045, 18, 28);
 
-        var subtitleY = titleY + titleSize * 0.68;
         var logo = this.choco && this.choco.logo;
         if (logo && logo.naturalWidth && logo.naturalHeight) {
           // 参考包的标题 Logo；原版文字作为图片未加载时的兜底。
@@ -2734,7 +2733,6 @@
           var logoH = logoW * (logo.naturalHeight / logo.naturalWidth);
           var logoY = titleY - logoH * 0.52;
           ctx.drawImage(logo, (w - logoW) / 2, logoY, logoW, logoH);
-          subtitleY = Math.max(subtitleY, logoY + logoH + 12);
         } else {
           // 装饰方块
           var clusterWidth = cell * 4 + 12;
@@ -2778,14 +2776,8 @@
           ctx.fillStyle = gold;
           ctx.fillText('融融乐', startX + prefixWidth, titleY);
           ctx.restore();
-          subtitleY = titleY + titleSize * 0.68;
         }
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = font(700, clamp(titleSize * 0.24, 10, 15));
-        ctx.fillStyle = 'rgba(255,228,215,0.68)';
-        ctx.fillText('10 × 10 · 30 关 · 方块消除', w / 2, subtitleY);
-
+        // 首页不再显示副标题，保持 Logo 下方留白。
         var unlocked = info && info.campaignUnlocked ? info.campaignUnlocked : 1;
         this._drawHomeModeCard(
           this.layout.homeButtons.infinite,
